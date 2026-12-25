@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="River Bladers">
 <link rel="manifest" href="manifest.webmanifest">
-<title>River Bladers · PD Calculator</title>
+<title>River Bladers · Roster Calculator</title>
 <style>
 :root{--navy:#07182b;--navy2:#102944;--blue:#1677c8;--ice:#8dd7ff;--paper:#f3f7fb;--ink:#102033;--muted:#61758a;--line:#d8e2ec;--white:#fff;--green:#16865b;--red:#bd3c48;--amber:#a66a12}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
@@ -35,11 +35,13 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:12px}
 .workflow-progress{margin-bottom:10px}
 .position-pills{gap:4px;flex-wrap:wrap}
 .position-pill{min-width:24px;padding:3px 7px;text-align:center}
+.pd-position-pill{background:#dbeafe;color:#1d4ed8;border:1px solid #93c5fd}
+.bin-position-pill{background:#ffedd5;color:#9a3412;border:1px solid #fdba74}
 </style>
 </head>
 <body>
 <header>
- <div class="headrow"><div><div class="brand">RIVER BLADERS · PASIG CITY</div><h1>PD Calculator</h1><p>5v5 lineup & tournament tracker</p></div><div class="pill" style="background:#173e60;color:#bce5ff">OFFLINE READY</div></div>
+ <div class="headrow"><div><div class="brand">RIVER BLADERS · PASIG CITY</div><h1>Roster Calculator</h1><p>5v5 lineup & tournament tracker</p></div><div class="pill" style="background:#173e60;color:#bce5ff">OFFLINE READY</div></div>
 </header>
 <aside id="updatePrompt" class="update-prompt hidden" role="status" aria-live="polite" aria-labelledby="updatePromptTitle">
  <strong id="updatePromptTitle">An app update is ready</strong>
@@ -65,6 +67,13 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:12px}
   <section id="lineupStep" class="workflow-step" aria-labelledby="workflowLineupTitle">
    <h2 id="workflowLineupTitle">1. Set lineup</h2>
    <p class="muted" id="lineupStepDescription">Choose five players for the current round.</p>
+   <div class="field" style="max-width:280px">
+    <label for="generationCriterion">Lineup criteria</label>
+    <select id="generationCriterion">
+     <option value="pd">PD criteria</option>
+     <option value="bin">Bin criteria</option>
+    </select>
+   </div>
    <div id="initialSetup">
     <h3>Opening lineup (user selected)</h3>
     <p class="muted">Choose one unique player for each position. Saving the lineup does not advance the round.</p>
@@ -96,17 +105,26 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:12px}
  </div>
  <div class="card">
   <div class="row between"><h2>Live tournament mode</h2><span class="pill" id="liveRoundBadge">Awaiting R1</span></div>
-  <p class="muted">Position badges show each player's eligibility. Filter the list by position; active players are in the current five.</p>
-  <div class="field" style="max-width:280px">
-   <label for="livePositionFilter">Filter by eligible position</label>
-   <select id="livePositionFilter">
-    <option value="">All positions</option>
-    <option value="1">1 · Opener</option>
-    <option value="2">2 · Anchor</option>
-    <option value="3">3 · Closer</option>
-    <option value="4">4 · Hail Mary</option>
-    <option value="5">5 · Ice-Cold Finisher</option>
-   </select>
+  <p class="muted">PD and Bin badges show each player's separate eligibility. Combine a criterion and position filter; active players are in the current five.</p>
+  <div class="grid">
+   <div class="field">
+    <label for="liveCriterionFilter">Filter by criteria</label>
+    <select id="liveCriterionFilter">
+     <option value="pd">PD criteria</option>
+     <option value="bin">Bin criteria</option>
+    </select>
+   </div>
+   <div class="field">
+    <label for="livePositionFilter">Filter by eligible position</label>
+    <select id="livePositionFilter">
+     <option value="">All positions</option>
+     <option value="1">1 · Opener</option>
+     <option value="2">2 · Anchor</option>
+     <option value="3">3 · Closer</option>
+     <option value="4">4 · Hail Mary</option>
+     <option value="5">5 · Ice-Cold Finisher</option>
+    </select>
+   </div>
   </div>
   <div id="liveTournamentBoard"></div>
  </div>
@@ -135,6 +153,6 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:12px}
  <button data-page="standings"><span>▤</span>Standings</button>
  <button data-page="history"><span>◷</span>History</button>
 </nav>
-<footer>River Bladers PD Calculator · Data stays on this device</footer>
+<footer>River Bladers Roster Calculator · Data stays on this device</footer>
 <script src="app.js"></script>
 </body></html>

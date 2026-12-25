@@ -1,6 +1,6 @@
 {
-  "name": "River Bladers PD Calculator",
-  "short_name": "River Bladers",
+  "name": "River Bladers Roster Calculator",
+  "short_name": "Roster Calculator",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#f3f7fb",

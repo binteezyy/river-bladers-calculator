@@ -247,7 +247,7 @@ test("live tournament mode displays eligibility pills and filters players by pos
 
   assert.match(indexSource, /<label for="livePositionFilter">Filter by eligible position<\/label>/);
   assert.match(indexSource, /<option value="5">5 · Ice-Cold Finisher<\/option>/);
-  assert.match(board, /<b>P1<\/b><div class="row position-pills" aria-label="Eligible positions">[\s\S]*?aria-label="Eligible for position 2 · Anchor"[^>]*>2<\/span>[\s\S]*?aria-label="Eligible for position 5 · Ice-Cold Finisher"[^>]*>5<\/span>/);
+  assert.match(board, /<b>P1<\/b><div class="row position-pills" aria-label="Eligible positions">[\s\S]*?aria-label="PD eligible for position 2 · Anchor"[^>]*>2<\/span>[\s\S]*?aria-label="PD eligible for position 5 · Ice-Cold Finisher"[^>]*>5<\/span>/);
 
   app.element("livePositionFilter").value = "2";
   app.element("livePositionFilter").onchange();
@@ -520,7 +520,7 @@ test("generates the next ranked replacement lineup and keeps the accepted round"
   app.element("recalculate").onclick();
 
   const initialSuggestion = [...app.state().suggested];
-  assert.equal(app.element("lineupHeading").textContent, "R2 · Suggested lineup");
+  assert.equal(app.element("lineupHeading").textContent, "R2 · Suggested lineup · PD criteria");
   assert.match(app.element("lineupReason").textContent, /Round 2 suggestion generated/);
   assert.equal(new Set(initialSuggestion).size, 5);
   assert.ok(winners.every((winner) => initialSuggestion.includes(winner)));
@@ -732,4 +732,49 @@ test("replaces an unavailable opening player with a valid lineup when no round i
     assert.notEqual(player.present, false);
     assert.ok(player.eligible.includes(position + 1));
   });
+});
+
+test("migrates legacy eligibility into independent PD and Bin arrays", () => {
+  const app = createApp();
+  app.state().players.forEach((player) => {
+    assert.deepEqual(Array.from(player.eligiblePD), Array.from(player.eligible));
+    assert.deepEqual(Array.from(player.eligibleBin), Array.from(player.eligible));
+  });
+});
+
+test("PD and Bin eligibility can be updated independently", () => {
+  const app = createApp();
+  assert.equal(app.run('updatePlayer(0, "p1", [1, 2], [3, 4])'), true);
+  const player = app.state().players[0];
+  assert.deepEqual(Array.from(player.eligiblePD), [1, 2]);
+  assert.deepEqual(Array.from(player.eligibleBin), [3, 4]);
+});
+
+test("generation criterion persists and switches lineup eligibility", () => {
+  const app = createApp();
+  app.element("generationCriterion").value = "bin";
+  app.element("generationCriterion").onchange();
+  assert.equal(app.state().selectedCriterion, "bin");
+  assert.equal(app.element("lineupHeading").textContent, "R2 · Current lineup · Bin criteria");
+  app.element("recalculate").onclick();
+  app.state().suggested.forEach((name, position) => {
+    const player = app.state().players.find((candidate) => candidate.name === name);
+    assert.ok(player.eligibleBin.includes(position + 1));
+  });
+  assert.equal(JSON.parse(app.storage.value).selectedCriterion, "bin");
+});
+
+test("live filter distinguishes criteria and supports position and no-match states", () => {
+  const app = createApp();
+  app.run("state.players[0].eligibleBin = [4]");
+  app.element("liveCriterionFilter").value = "bin";
+  app.element("livePositionFilter").value = "4";
+  app.element("livePositionFilter").onchange();
+  const board = app.element("liveTournamentBoard").innerHTML;
+  assert.match(board, /<b>P1<\/b>/);
+  assert.match(board, /bin-position-pill/);
+
+  app.run("state.players.forEach(player => { player.eligibleBin = []; })");
+  app.element("livePositionFilter").onchange();
+  assert.match(app.element("liveTournamentBoard").innerHTML, /No players match Bin/);
 });
