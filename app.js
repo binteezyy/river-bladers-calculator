@@ -37,12 +37,13 @@ document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>showPage(b.da
 function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function cap(s){return s.charAt(0).toUpperCase()+s.slice(1)}
 function capHTML(s){return escapeHTML(cap(s))}
-function options(selected=""){return `<option value="">Choose player</option>`+state.players.filter(p=>p.present!==false).map(p=>`<option ${p.name===selected?"selected":""} value="${escapeHTML(p.name)}">${capHTML(p.name)}</option>`).join("")}
+function options(selected="",position){return `<option value="">Choose player</option>`+state.players.filter(p=>p.present!==false&&p.eligible.includes(position)).map(p=>`<option ${p.name===selected?"selected":""} value="${escapeHTML(p.name)}">${capHTML(p.name)}</option>`).join("")}
 function lineupHTML(lineup){if(!lineup)return `<div class="empty">No lineup selected yet.</div>`;return lineup.map((n,i)=>`<div class="lineup"><div class="pos">${i+1}</div><div><strong>${capHTML(n)}</strong><small>${ROLES[i]}</small></div></div>`).join("")}
 function lineupSelectorHTML(lineup){return lineup.map((name,index)=>`<div class="field"><label for="lineupPlayer${index}">Position ${index+1} · ${ROLES[index]}</label><select id="lineupPlayer${index}" data-slot="${index}">${state.players.filter(p=>p.present!==false&&p.eligible.includes(index+1)).map(p=>`<option value="${escapeHTML(p.name)}" ${p.name===name?"selected":""}>${capHTML(p.name)}</option>`).join("")}</select></div>`).join("")}
 function renderLiveBoard(){
  const el=document.getElementById("liveTournamentBoard");if(!el)return;
  const active=state.currentLineup||state.initialLineup||[];
+ const positionFilter=Number(document.getElementById("livePositionFilter").value)||0;
  const latest=state.dailyRounds[state.dailyRounds.length-1];
  const lastByName=Object.create(null);if(latest)latest.results.forEach(r=>lastByName[r.name]=r);
  const ordered=[...state.players].sort((a,b)=>{
@@ -51,20 +52,23 @@ function renderLiveBoard(){
    const sa=getStats(state.dayStats,a.name),sb=getStats(state.dayStats,b.name);
    return (sb.w-sb.l)-(sa.w-sa.l);
  });
+ const visible=ordered.filter(p=>!positionFilter||p.eligible.includes(positionFilter));
  document.getElementById("liveRoundBadge").textContent=latest?`After ${latest.label}`:`Ready for R${state.round}`;
  el.innerHTML=`<div class="row between" style="margin-bottom:8px"><span class="muted">PLAYER</span><span class="muted">TODAY · STREAK · STATUS</span></div>`+
- ordered.map(p=>{
+ (visible.length?visible.map(p=>{
    const s=getStats(state.dayStats,p.name),st=state.dayStreaks[p.name],last=lastByName[p.name];
    const isActive=active.includes(p.name);
    const status=p.present===false?'<span class="pill">ABSENT</span>':isActive?'<span class="pill win">IN LINEUP</span>':'<span class="pill">AVAILABLE</span>';
+   const positionPills=p.eligible.slice().sort((a,b)=>a-b).map(position=>`<span class="pill position-pill" aria-label="Eligible for position ${position} · ${ROLES[position-1]}" title="Eligible for position ${position} · ${ROLES[position-1]}">${position}</span>`).join("");
    const streak=streakText(st);
    const lastText=last?`Last: ${last.pf}-${last.pa}`:"No result today";
    return `<div class="row between" style="padding:10px 0;border-top:1px solid #edf1f5;gap:8px">
-     <div style="min-width:0"><div class="row" style="gap:6px;flex-wrap:wrap"><b>${capHTML(p.name)}</b>${status}</div><div class="muted">${lastText}</div></div>
+     <div style="min-width:0"><div class="row" style="gap:6px;flex-wrap:wrap"><b>${capHTML(p.name)}</b><div class="row position-pills" aria-label="Eligible positions">${positionPills}</div>${status}</div><div class="muted">${lastText}</div></div>
      <div style="text-align:right;white-space:nowrap"><b>${s.w}-${s.l}</b><div class="muted">${streak} · ${s.games} GP</div></div>
    </div>`;
- }).join("");
+ }).join(""):'<div class="empty">No players are eligible for this position.</div>');
 }
+document.getElementById("livePositionFilter").onchange=renderLiveBoard;
 function render(){
  document.getElementById("dayBadge").textContent="Day "+state.day;
  document.getElementById("dayInput").value=state.day;document.getElementById("currentRoundDisplay").textContent=`R${state.round}`;
@@ -128,7 +132,7 @@ function renderInitialSlots(preserveSelection=false){
  const el=document.getElementById("initialSlots");if(!el)return;
  const draft=preserveSelection?[...document.querySelectorAll("#initialSlots select")].map(x=>x.value):[];
  const existing=state.initialLineup||(draft.length?draft:["","","","",""]);
- el.innerHTML=ROLES.map((r,i)=>`<div class="field"><label>Position ${i+1} · ${r}</label><select data-slot="${i}">${options(existing[i])}</select></div>`).join("");
+ el.innerHTML=ROLES.map((r,i)=>`<div class="field"><label>Position ${i+1} · ${r}</label><select data-slot="${i}">${options(existing[i],i+1)}</select></div>`).join("");
  document.querySelectorAll("#initialSlots select").forEach(select=>select.onchange=()=>clearScoreDraft());
 }
 function renderLineup(preserveInitialDraft=false){

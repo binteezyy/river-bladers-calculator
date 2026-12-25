@@ -33,6 +33,8 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:12px}
 .update-prompt .actions button{flex:0 1 auto}
 .workflow-step{margin-top:12px}
 .workflow-progress{margin-bottom:10px}
+.position-pills{gap:4px;flex-wrap:wrap}
+.position-pill{min-width:24px;padding:3px 7px;text-align:center}
 </style>
 </head>
 <body>
@@ -94,7 +96,18 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:12px}
  </div>
  <div class="card">
   <div class="row between"><h2>Live tournament mode</h2><span class="pill" id="liveRoundBadge">Awaiting R1</span></div>
-  <p class="muted">All nine players at a glance. Active players are in the current five; available players can be considered as replacements.</p>
+  <p class="muted">Position badges show each player's eligibility. Filter the list by position; active players are in the current five.</p>
+  <div class="field" style="max-width:280px">
+   <label for="livePositionFilter">Filter by eligible position</label>
+   <select id="livePositionFilter">
+    <option value="">All positions</option>
+    <option value="1">1 · Opener</option>
+    <option value="2">2 · Anchor</option>
+    <option value="3">3 · Closer</option>
+    <option value="4">4 · Hail Mary</option>
+    <option value="5">5 · Ice-Cold Finisher</option>
+   </select>
+  </div>
   <div id="liveTournamentBoard"></div>
  </div>
  <div class="card"><h2>Current lineup</h2><div id="dashLineup" class="empty">Set your first five in Lineup to begin.</div><div class="actions"><button onclick="showPage('lineup')">Edit roster</button></div></div>

@@ -45,6 +45,7 @@ function createApp({ impossibleLineup = false, singleLineup = false, twoLineups 
         textContent: "",
         value: "",
         onclick: null,
+        onchange: null,
         classList: {
           toggle(name, force) {
             if (force) classes.add(name);
@@ -211,6 +212,55 @@ test("manual opening lineup is the Home workflow's first step until score submis
     assert.deepEqual(Array.from(app.state().currentLineup), editedLineup);
     assert.equal(app.state().round, round);
   }
+});
+
+test("opening lineup options only include present players eligible for that position", () => {
+  const app = createApp({
+    stateOverrides: {
+      round: 1,
+      dailyRounds: [],
+      initialLineup: null,
+      currentLineup: null,
+    },
+  });
+
+  app.run('showPage("dashboard")');
+
+  const selectors = [...app.element("initialSlots").innerHTML.matchAll(/<select data-slot="(\d+)">([\s\S]*?)<\/select>/g)];
+  assert.equal(selectors.length, 5);
+  selectors.forEach(([, position, content]) => {
+    const eligibleOptions = [...content.matchAll(/<option[^>]*value="([^"]*)"/g)]
+      .map(([, name]) => name)
+      .filter(Boolean);
+    assert.ok(eligibleOptions.length > 0);
+    eligibleOptions.forEach((name) => {
+      const candidate = app.state().players.find((player) => player.name === name);
+      assert.ok(candidate.present);
+      assert.ok(candidate.eligible.includes(Number(position) + 1));
+    });
+  });
+});
+
+test("live tournament mode displays eligibility pills and filters players by position", () => {
+  const app = createApp();
+  const board = app.element("liveTournamentBoard").innerHTML;
+
+  assert.match(indexSource, /<label for="livePositionFilter">Filter by eligible position<\/label>/);
+  assert.match(indexSource, /<option value="5">5 · Ice-Cold Finisher<\/option>/);
+  assert.match(board, /<b>P1<\/b><div class="row position-pills" aria-label="Eligible positions">[\s\S]*?aria-label="Eligible for position 2 · Anchor"[^>]*>2<\/span>[\s\S]*?aria-label="Eligible for position 5 · Ice-Cold Finisher"[^>]*>5<\/span>/);
+
+  app.element("livePositionFilter").value = "2";
+  app.element("livePositionFilter").onchange();
+
+  const filteredBoard = app.element("liveTournamentBoard").innerHTML;
+  app.state().players.forEach((player) => {
+    const renderedName = player.name.charAt(0).toUpperCase() + player.name.slice(1);
+    if (player.eligible.includes(2)) {
+      assert.match(filteredBoard, new RegExp(`<b>${renderedName}</b>`));
+    } else {
+      assert.doesNotMatch(filteredBoard, new RegExp(`<b>${renderedName}</b>`));
+    }
+  });
 });
 
 test("subsequent lineup generation and overrides are available in the Home workflow", () => {
