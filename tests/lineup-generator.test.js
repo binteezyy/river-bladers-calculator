@@ -18,11 +18,16 @@ const players = [
   { name: "p9", eligible: [1, 2, 3, 5] },
 ];
 
-function createApp({ impossibleLineup = false, singleLineup = false, twoLineups = false } = {}) {
+function createApp({ impossibleLineup = false, singleLineup = false, twoLineups = false, stateOverrides = {} } = {}) {
   const elements = new Map();
+  const eligibilityControls = new Map();
   const alerts = [];
+  const initialLineup = ["p2", "p6", "p3", "p5", "p1"];
   const results = new Map(
-    players.map(({ name }) => [name, { pf: { value: "4" }, pa: { value: "2" } }]),
+    initialLineup.map((name, index) => [
+      String(index),
+      { pf: { value: name === "p6" || name === "p5" ? "1" : "4" }, pa: { value: name === "p6" || name === "p5" ? "4" : "1" } },
+    ]),
   );
 
   function element(id) {
@@ -52,6 +57,8 @@ function createApp({ impossibleLineup = false, singleLineup = false, twoLineups 
     querySelectorAll(selector) {
       if (selector === ".page") return pages;
       if (selector === ".tabs button") return tabs;
+      const eligibilityMatch = selector.match(/^\[data-eligible-player="(\d+)"\]:checked$/);
+      if (eligibilityMatch) return (eligibilityControls.get(eligibilityMatch[1]) || []).filter((input) => input.checked);
       return [];
     },
     querySelector(selector) {
@@ -61,7 +68,6 @@ function createApp({ impossibleLineup = false, singleLineup = false, twoLineups 
     },
   };
 
-  const initialLineup = ["p2", "p6", "p3", "p5", "p1"];
   const singleLineupEligibility = {
     p1: [5],
     p2: [1],
@@ -102,6 +108,7 @@ function createApp({ impossibleLineup = false, singleLineup = false, twoLineups 
     tournamentStats: {},
     tournamentStreaks: {},
     history: [],
+    ...stateOverrides,
   };
   const localStorage = {
     value: JSON.stringify(initialState),
@@ -130,6 +137,9 @@ function createApp({ impossibleLineup = false, singleLineup = false, twoLineups 
     alerts,
     element,
     state: () => vm.runInContext("state", context),
+    run: (expression) => vm.runInContext(expression, context),
+    storage: localStorage,
+    setEligibilityControls: (index, inputs) => eligibilityControls.set(String(index), inputs),
   };
 }
 
@@ -209,8 +219,149 @@ test("shows an inline reason when no eligible winner-retaining lineup exists", (
 
   app.element("recalculate").onclick();
 
-  assert.match(app.element("lineupReason").textContent, /No valid lineup can retain all/);
+  assert.match(app.element("lineupReason").textContent, /No valid lineup can retain all present winners/);
   assert.deepEqual(Array.from(app.state().currentLineup), previousLineup);
   assert.equal(app.state().suggested, null);
   assert.equal(app.alerts.length, 0);
+});
+
+test("renaming a player updates all stat, lineup, and history references", () => {
+  const app = createApp({
+    stateOverrides: {
+      suggested: ["p2", "p6", "p3", "p5", "p1"],
+      dayStats: { p2: { w: 2, l: 1, games: 3, pf: 10, pa: 8 } },
+      dayStreaks: { p2: { type: "W", count: 2 } },
+      tournamentStats: { p2: { w: 4, l: 2, games: 6, pf: 20, pa: 17 } },
+      tournamentStreaks: { p2: { type: "L", count: 1 } },
+      rounds: [{ lineup: ["p2"], results: [{ name: "p2", pf: 4, pa: 2, won: true }] }],
+      history: [{ lineup: ["p2"], results: [{ name: "p2", pf: 4, pa: 2, won: true }] }],
+    },
+  });
+
+  app.element("playerName1").value = "Renamed";
+  app.setEligibilityControls(1, [
+    { value: "1", checked: true },
+    { value: "3", checked: true },
+  ]);
+  assert.equal(app.run("savePlayerEdits(1)"), true);
+  const state = app.state();
+  assert.equal(state.players[1].name, "Renamed");
+  assert.deepEqual(Array.from(state.players[1].eligible), [1, 3]);
+  assert.deepEqual(Array.from(state.currentLineup), ["Renamed", "p6", "p3", "p5", "p1"]);
+  assert.deepEqual(Array.from(state.initialLineup), ["Renamed", "p6", "p3", "p5", "p1"]);
+  assert.equal(state.suggested, null);
+  assert.equal(state.dayStats.Renamed.w, 2);
+  assert.equal(state.dayStats.p2, undefined);
+  assert.equal(state.tournamentStats.Renamed.games, 6);
+  assert.equal(state.dayStreaks.Renamed.count, 2);
+  assert.equal(state.tournamentStreaks.Renamed.type, "L");
+  assert.equal(state.dailyRounds[0].results[0].name, "Renamed");
+  assert.equal(state.rounds[0].results[0].name, "Renamed");
+  assert.equal(state.history[0].lineup[0], "Renamed");
+});
+
+test("rejects blank and case-insensitive duplicate names without changing the roster", () => {
+  const app = createApp();
+
+  app.run('updatePlayer(0, "  ", [1])');
+  app.run('updatePlayer(0, "P2", [1])');
+
+  assert.equal(app.state().players[0].name, "p1");
+  assert.equal(app.alerts.length, 2);
+  assert.match(app.alerts[0], /cannot be blank/);
+  assert.match(app.alerts[1], /already has that name/);
+});
+
+test("supports special valid names without corrupting stats or rendered markup", () => {
+  const app = createApp({ stateOverrides: { dayStats: { p1: { w: 1, l: 0, games: 1, pf: 4, pa: 2 } } } });
+
+  app.run('updatePlayer(0, "__proto__", [1])');
+  app.run('updatePlayer(1, "<script>alert(1)</script>", [1])');
+
+  const state = app.state();
+  assert.equal(Object.prototype.hasOwnProperty.call(state.dayStats, "__proto__"), true);
+  assert.equal(state.dayStats["__proto__"].w, 1);
+  assert.match(app.element("eligibilityList").innerHTML, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(app.element("eligibilityList").innerHTML, /<script>alert\(1\)<\/script>/);
+});
+
+test("attendance defaults existing players to present and persists daily changes", () => {
+  const app = createApp({ stateOverrides: { suggested: ["p2", "p6", "p3", "p5", "p1"] } });
+
+  assert.ok(app.state().players.every((player) => player.present === true));
+  app.run("setPlayerPresence(1, false)");
+  assert.equal(app.state().players[1].present, false);
+  assert.equal(app.state().suggested, null);
+
+  const savedState = JSON.parse(app.storage.value);
+  assert.equal(savedState.players[1].present, false);
+  assert.doesNotMatch(app.run("options()"), /value="p2"/);
+  const reloaded = createApp({ stateOverrides: savedState });
+  assert.equal(reloaded.state().players[1].present, false);
+});
+
+test("absent previous-round winners are excluded from suggestions", () => {
+  const app = createApp();
+  const previousWinners = app.state().dailyRounds[0].results
+    .filter((result) => result.won)
+    .map((result) => result.name);
+  app.run("setPlayerPresence(1, false)");
+
+  app.element("recalculate").onclick();
+
+  const suggestion = Array.from(app.state().suggested);
+  assert.ok(!suggestion.includes("p2"));
+  assert.ok(previousWinners.filter((name) => name !== "p2").every((name) => suggestion.includes(name)));
+  assert.ok(suggestion.every((name) => app.state().players.find((player) => player.name === name).present));
+});
+
+test("changing tournament days resets attendance to present without changing history", () => {
+  const app = createApp();
+  const previousHistory = JSON.stringify(app.state().history);
+  app.run("setPlayerPresence(1, false)");
+  app.element("dayInput").value = "2";
+
+  app.element("setDayBtn").onclick();
+
+  assert.equal(app.state().day, 2);
+  assert.ok(app.state().players.every((player) => player.present === true));
+  assert.equal(JSON.stringify(app.state().history), previousHistory);
+});
+
+test("shows feedback instead of suggesting a lineup with fewer than five present players", () => {
+  const app = createApp();
+  app.run("state.players.forEach((player, index) => { if (index > 3) player.present = false; })");
+
+  app.element("recalculate").onclick();
+
+  assert.equal(app.state().suggested, null);
+  assert.match(app.element("lineupReason").textContent, /Only 4 players are present/);
+});
+
+test("suggestions follow edited position eligibility", () => {
+  const app = createApp();
+  app.run('updatePlayer(6, "p7", [4])');
+
+  app.element("recalculate").onclick();
+
+  const suggestion = Array.from(app.state().suggested);
+  assert.equal(suggestion[3], "p7");
+  suggestion.forEach((name, position) => {
+    assert.ok(app.state().players.find((player) => player.name === name).eligible.includes(position + 1));
+  });
+});
+
+test("replaces an unavailable opening player with a valid lineup when no round is recorded", () => {
+  const app = createApp({ stateOverrides: { dailyRounds: [] } });
+  app.run("setPlayerPresence(1, false)");
+
+  app.element("recalculate").onclick();
+
+  assert.ok(app.state().suggested);
+  assert.ok(!app.state().suggested.includes("p2"));
+  app.state().suggested.forEach((name, position) => {
+    const player = app.state().players.find((candidate) => candidate.name === name);
+    assert.notEqual(player.present, false);
+    assert.ok(player.eligible.includes(position + 1));
+  });
 });

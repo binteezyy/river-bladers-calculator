@@ -7,25 +7,30 @@ const DEFAULT_PLAYERS = [
 const ROLES=["Opener","Anchor","Closer","Hail Mary","Ice-Cold Finisher"];
 const fresh=()=>({day:1,round:1,players:structuredClone(DEFAULT_PLAYERS),initialLineup:null,currentLineup:null,suggested:null,rounds:[],dailyRounds:[],dayStats:{},dayStreaks:{},tournamentStats:{},tournamentStreaks:{},history:[]});
 let state=load();
-function load(){try{const x=JSON.parse(localStorage.getItem("rbpd-v1"));return x?{...fresh(),...x}:fresh()}catch{return fresh()}}
-function persist(){localStorage.setItem("rbpd-v1",JSON.stringify(state));render()}
+function normalizeState(value){const next={...fresh(),...value};next.players=next.players.map(p=>({...p,present:p.present!==false}));return next}
+function load(){try{const x=JSON.parse(localStorage.getItem("rbpd-v1"));return x?normalizeState(x):fresh()}catch{return fresh()}}
+function persist(renderState=true){localStorage.setItem("rbpd-v1",JSON.stringify(state));if(renderState)render()}
 function player(name){return state.players.find(p=>p.name===name)}
 function statObj(){return {w:0,l:0,games:0,pf:0,pa:0}}
-function getStats(bucket,name){return bucket[name]||statObj()}
+function hasKey(bucket,name){return Object.prototype.hasOwnProperty.call(bucket,name)}
+function setKey(bucket,name,value){Object.defineProperty(bucket,name,{value,writable:true,enumerable:true,configurable:true})}
+function getStats(bucket,name){return hasKey(bucket,name)?bucket[name]:statObj()}
 function streakText(s){return s?.count?`${s.type}${s.count}`:"—"}
-function updateStreak(bucket,name,won){let s=bucket[name]||{type:"",count:0};let type=won?"W":"L";s={type,count:s.type===type?s.count+1:1};bucket[name]=s}
-function updateRecord(bucket,name,pf,pa){let s=bucket[name]||statObj();s.games++;s.pf+=pf;s.pa+=pa;if(pf>pa)s.w++;else s.l++;bucket[name]=s}
+function updateStreak(bucket,name,won){let s=hasKey(bucket,name)?bucket[name]:{type:"",count:0};let type=won?"W":"L";s={type,count:s.type===type?s.count+1:1};setKey(bucket,name,s)}
+function updateRecord(bucket,name,pf,pa){let s=getStats(bucket,name);s.games++;s.pf+=pf;s.pa+=pa;if(pf>pa)s.w++;else s.l++;setKey(bucket,name,s)}
 function showPage(id){document.querySelectorAll(".page").forEach(x=>x.classList.toggle("hidden",x.id!==id));document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("active",x.dataset.page===id));if(id==="results")renderResults();if(id==="lineup")renderLineup();if(id==="standings")renderStandings();if(id==="history")renderHistory();window.scrollTo(0,0)}
 window.showPage=showPage;
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>showPage(b.dataset.page));
-function options(selected=""){return `<option value="">Choose player</option>`+state.players.map(p=>`<option ${p.name===selected?"selected":""} value="${p.name}">${cap(p.name)}</option>`).join("")}
+function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function cap(s){return s.charAt(0).toUpperCase()+s.slice(1)}
-function lineupHTML(lineup){if(!lineup)return `<div class="empty">No lineup selected yet.</div>`;return lineup.map((n,i)=>`<div class="lineup"><div class="pos">${i+1}</div><div><strong>${cap(n)}</strong><small>${ROLES[i]}</small></div></div>`).join("")}
+function capHTML(s){return escapeHTML(cap(s))}
+function options(selected=""){return `<option value="">Choose player</option>`+state.players.filter(p=>p.present!==false).map(p=>`<option ${p.name===selected?"selected":""} value="${escapeHTML(p.name)}">${capHTML(p.name)}</option>`).join("")}
+function lineupHTML(lineup){if(!lineup)return `<div class="empty">No lineup selected yet.</div>`;return lineup.map((n,i)=>`<div class="lineup"><div class="pos">${i+1}</div><div><strong>${capHTML(n)}</strong><small>${ROLES[i]}</small></div></div>`).join("")}
 function renderLiveBoard(){
  const el=document.getElementById("liveTournamentBoard");if(!el)return;
  const active=state.currentLineup||state.initialLineup||[];
  const latest=state.dailyRounds[state.dailyRounds.length-1];
- const lastByName={};if(latest)latest.results.forEach(r=>lastByName[r.name]=r);
+ const lastByName=Object.create(null);if(latest)latest.results.forEach(r=>lastByName[r.name]=r);
  const ordered=[...state.players].sort((a,b)=>{
    const aa=active.includes(a.name)?0:1,bb=active.includes(b.name)?0:1;
    if(aa!==bb)return aa-bb;
@@ -37,11 +42,11 @@ function renderLiveBoard(){
  ordered.map(p=>{
    const s=getStats(state.dayStats,p.name),st=state.dayStreaks[p.name],last=lastByName[p.name];
    const isActive=active.includes(p.name);
-   const status=isActive?'<span class="pill win">IN LINEUP</span>':'<span class="pill">AVAILABLE</span>';
+   const status=p.present===false?'<span class="pill">ABSENT</span>':isActive?'<span class="pill win">IN LINEUP</span>':'<span class="pill">AVAILABLE</span>';
    const streak=streakText(st);
    const lastText=last?`Last: ${last.pf}-${last.pa}`:"No result today";
    return `<div class="row between" style="padding:10px 0;border-top:1px solid #edf1f5;gap:8px">
-     <div style="min-width:0"><div class="row" style="gap:6px;flex-wrap:wrap"><b>${cap(p.name)}</b>${status}</div><div class="muted">${lastText}</div></div>
+     <div style="min-width:0"><div class="row" style="gap:6px;flex-wrap:wrap"><b>${capHTML(p.name)}</b>${status}</div><div class="muted">${lastText}</div></div>
      <div style="text-align:right;white-space:nowrap"><b>${s.w}-${s.l}</b><div class="muted">${streak} · ${s.games} GP</div></div>
    </div>`;
  }).join("");
@@ -56,17 +61,65 @@ function render(){
  document.getElementById("dashLineup").innerHTML=lineupHTML(state.currentLineup||state.initialLineup);
  renderEligibility();renderInitialSlots();renderResults();renderStandings();renderHistory();renderLiveBoard();
 }
-function renderEligibility(){document.getElementById("eligibilityList").innerHTML=state.players.map(p=>`<div class="row between" style="padding:7px 0;border-bottom:1px solid #edf1f5"><b>${cap(p.name)}</b><span class="muted">Positions ${p.eligible.join(", ")}</span></div>`).join("")}
-function renderInitialSlots(){
+function renderEligibility(){
+ document.getElementById("eligibilityList").innerHTML=state.players.map((p,i)=>`<div class="card" style="padding:12px;margin:10px 0">
+  <div class="row between"><b>${capHTML(p.name)}</b><label class="playercheck"><input type="checkbox" onchange="setPlayerPresence(${i},this.checked)" ${p.present!==false?"checked":""}>Present today</label></div>
+  <div class="field"><label for="playerName${i}">Player name</label><input id="playerName${i}" value="${escapeHTML(p.name)}"></div>
+  <fieldset style="border:0;padding:0;margin:8px 0"><legend class="muted">Eligible positions</legend>${ROLES.map((role,j)=>`<label class="playercheck"><input type="checkbox" data-eligible-player="${i}" value="${j+1}" ${p.eligible.includes(j+1)?"checked":""}>${j+1} · ${role}</label>`).join("")}</fieldset>
+  <button onclick="savePlayerEdits(${i})">Save player</button>
+ </div>`).join("");
+}
+function renameReferences(oldName,newName){
+ if(oldName===newName)return;
+ ["dayStats","dayStreaks","tournamentStats","tournamentStreaks"].forEach(key=>{
+  const bucket=state[key];if(hasKey(bucket,oldName)){setKey(bucket,newName,bucket[oldName]);delete bucket[oldName]}
+ });
+ ["initialLineup","currentLineup","suggested"].forEach(key=>{
+  if(state[key])state[key]=state[key].map(name=>name===oldName?newName:name);
+ });
+ ["rounds","dailyRounds","history"].forEach(key=>{
+  state[key].forEach(round=>{
+   if(round.lineup)round.lineup=round.lineup.map(name=>name===oldName?newName:name);
+   round.results.forEach(result=>{if(result.name===oldName)result.name=newName});
+  });
+ });
+}
+function updatePlayer(index,name,eligible){
+ const current=state.players[index];if(!current)return false;
+ const nextName=String(name).trim();
+ if(!nextName)return alert("Player name cannot be blank.");
+ if(state.players.some((p,i)=>i!==index&&p.name.toLowerCase()===nextName.toLowerCase()))return alert("Another player already has that name.");
+ const positions=[...new Set(eligible.map(Number))];
+ if(positions.some(position=>!Number.isInteger(position)||position<1||position>ROLES.length))return alert("Choose valid positions.");
+ const oldName=current.name;
+ renameReferences(oldName,nextName);
+ current.name=nextName;current.eligible=positions;
+ state.suggested=null;state.lastReason="Roster updated. Generate a new lineup suggestion to apply the current roster settings.";
+ persist();alert("Player details saved.");return true;
+}
+function savePlayerEdits(index){
+ const name=document.getElementById(`playerName${index}`).value;
+ const eligible=[...document.querySelectorAll(`[data-eligible-player="${index}"]:checked`)].map(input=>input.value);
+ return updatePlayer(index,name,eligible);
+}
+function setPlayerPresence(index,present){
+ const p=state.players[index];if(!p)return false;
+ p.present=Boolean(present);state.suggested=null;
+ state.lastReason="Attendance updated. Generate a new lineup suggestion to apply today's available roster.";
+ persist(false);renderLineup(true);renderLiveBoard();return true;
+}
+window.savePlayerEdits=savePlayerEdits;window.setPlayerPresence=setPlayerPresence;
+function renderInitialSlots(preserveSelection=false){
  const el=document.getElementById("initialSlots");if(!el)return;
- const existing=state.initialLineup||["","","","",""];
+ const draft=preserveSelection?[...document.querySelectorAll("#initialSlots select")].map(x=>x.value):[];
+ const existing=state.initialLineup||(draft.length?draft:["","","","",""]);
  el.innerHTML=ROLES.map((r,i)=>`<div class="field"><label>Position ${i+1} · ${r}</label><select data-slot="${i}">${options(existing[i])}</select></div>`).join("");
 }
-function renderLineup(){
+function renderLineup(preserveInitialDraft=false){
  const init=!state.initialLineup;
  document.getElementById("initialSetup").classList.toggle("hidden",!init);
  document.getElementById("generatedSetup").classList.toggle("hidden",init);
- renderInitialSlots();
+ renderInitialSlots(preserveInitialDraft);
  if(!init){
   const suggestion=state.suggested;
   document.getElementById("lineupHeading").textContent=`R${state.round} · ${suggestion?"Suggested":"Current"} lineup`;
@@ -78,18 +131,25 @@ function renderLineup(){
 document.getElementById("saveInitial").onclick=()=>{
  const vals=[...document.querySelectorAll("#initialSlots select")].map(x=>x.value);
  if(vals.some(x=>!x)||new Set(vals).size!==5)return alert("Choose five different players, one for each position.");
- for(let i=0;i<5;i++)if(!player(vals[i]).eligible.includes(i+1))return alert(`${cap(vals[i])} is not currently eligible for position ${i+1}.`);
+ for(let i=0;i<5;i++){
+  const selected=player(vals[i]);
+  if(!selected||selected.present===false)return alert(`${cap(vals[i])} is not present today.`);
+  if(!selected.eligible.includes(i+1))return alert(`${cap(vals[i])} is not currently eligible for position ${i+1}.`);
+ }
  state.initialLineup=vals;state.currentLineup=vals;state.suggested=null;state.lastReason="Opening five saved. Save the round results to generate the next lineup.";persist();renderLineup();
 };
 function permutations(arr,k){if(k===0)return [[]];let out=[];arr.forEach((v,i)=>permutations(arr.filter((_,j)=>j!==i),k-1).forEach(t=>out.push([v,...t])));return out}
 function makeSuggestion(previousSuggestion=null){
  const prev=state.currentLineup||state.initialLineup;if(!prev)return null;
- const last=state.dailyRounds[state.dailyRounds.length-1];if(!last)return {lineup:prev,reason:"No round results yet. Your user-selected opening five remain in place."};
- const winners=last.results.filter(r=>r.won).map(r=>r.name);
- const losers=last.results.filter(r=>!r.won).map(r=>r.name);
- const candidates=state.players.map(p=>p.name);
+ const last=state.dailyRounds[state.dailyRounds.length-1];
+ const previousLineupIsValid=prev.length===5&&new Set(prev).size===5&&prev.every((name,i)=>player(name)?.present!==false&&player(name)?.eligible.includes(i+1));
+ if(!last&&previousLineupIsValid)return {lineup:prev,reason:"No round results yet. Your valid user-selected opening five remain in place."};
+ const winners=last?last.results.filter(r=>r.won&&player(r.name)?.present!==false).map(r=>r.name):[];
+ const losers=last?last.results.filter(r=>!r.won).map(r=>r.name):[];
+ const candidates=state.players.filter(p=>p.present!==false).map(p=>p.name);
+ if(candidates.length<5)return {lineup:null,reason:`Only ${candidates.length} players are present; five are required to make a lineup. Mark more players present or review the roster.`};
  const all=permutations(candidates,5).filter(arr=>new Set([...arr,...winners]).size===arr.length&&winners.every(w=>arr.includes(w))&&losers.every(l=>!arr.includes(l))&&arr.every((n,i)=>player(n).eligible.includes(i+1)));
- if(!all.length)return {lineup:null,reason:"No valid lineup can retain all winners, replace every non-winner, and meet current position eligibility. Review eligibility or roster availability."};
+ if(!all.length)return {lineup:null,reason:last?"No valid lineup can retain all present winners, replace every non-winner, and meet current position eligibility. Review attendance or eligibility.":"No valid lineup can be formed from the players present and eligible for each position. Review attendance or eligibility."};
  function score(arr){
    let sc=0;
    arr.forEach((n,i)=>{
@@ -109,7 +169,8 @@ function makeSuggestion(previousSuggestion=null){
  if(previousSuggestion)previousIndex=ranked.findIndex(arr=>replacementKey(arr)===replacementKey(previousSuggestion));
  if(previousIndex>=0)index=(previousIndex+1)%ranked.length;
  const chosen=ranked[index],replaced=prev.filter(n=>!winners.includes(n));
- return {lineup:chosen,onlyOption:ranked.length===1,wrapped:previousIndex===ranked.length-1&&ranked.length>1,hasNext:previousIndex>=0,reason:`Retained winners: ${winners.map(cap).join(", ")||"none"}. Replaced non-winners: ${replaced.map(cap).join(", ")||"none"}. Eligibility checked for all five positions. Previous position continuity and current performance used as tie-breakers.`};
+ const resultReason=`Retained winners: ${winners.map(cap).join(", ")||"none"}. Replaced non-winners: ${replaced.map(cap).join(", ")||"none"}. Eligibility checked for all five positions. Previous position continuity and current performance used as tie-breakers.`;
+ return {lineup:chosen,onlyOption:ranked.length===1,wrapped:previousIndex===ranked.length-1&&ranked.length>1,hasNext:previousIndex>=0,reason:last?resultReason:`No round results yet. ${resultReason}`};
 }
 document.getElementById("recalculate").onclick=()=>{
  const previousSuggestion=state.suggested;
@@ -132,12 +193,12 @@ function renderResults(){
  const lineup=state.currentLineup||state.initialLineup;const el=document.getElementById("resultEntries");if(!el)return;
  if(!lineup){el.innerHTML='<div class="empty">Set your first-five lineup before entering results.</div>';return}
  document.getElementById("resultRound").value=`R${state.round}`;
- el.innerHTML=lineup.map((n,i)=>`<div class="card" style="padding:11px;margin:8px 0"><div class="row between"><b>Position ${i+1} · ${cap(n)}</b><span class="pill">${ROLES[i]}</span></div><div class="scoregrid" style="margin-top:9px"><div class="field"><label>Points scored</label><input type="number" min="0" step="1" data-pf="${n}" placeholder="e.g. 4"></div><div class="field"><label>Points against</label><input type="number" min="0" step="1" data-pa="${n}" placeholder="e.g. 2"></div></div></div>`).join("");
+ el.innerHTML=lineup.map((n,i)=>`<div class="card" style="padding:11px;margin:8px 0"><div class="row between"><b>Position ${i+1} · ${capHTML(n)}</b><span class="pill">${ROLES[i]}</span></div><div class="scoregrid" style="margin-top:9px"><div class="field"><label>Points scored</label><input type="number" min="0" step="1" data-pf="${i}" placeholder="e.g. 4"></div><div class="field"><label>Points against</label><input type="number" min="0" step="1" data-pa="${i}" placeholder="e.g. 2"></div></div></div>`).join("");
 }
 document.getElementById("saveResults").onclick=()=>{
  const lineup=state.currentLineup||state.initialLineup;if(!lineup)return alert("Set your first five first.");
  const label=document.getElementById("resultRound").value.trim()||`R${state.round}`;
- const results=[];for(const n of lineup){const pf=document.querySelector(`[data-pf="${n}"]`).value,pa=document.querySelector(`[data-pa="${n}"]`).value;if(pf===""||pa===""||Number(pf)<0||Number(pa)<0||Number(pf)===Number(pa))return alert(`Enter a valid non-tied score for ${cap(n)}.`);results.push({name:n,pf:Number(pf),pa:Number(pa),won:Number(pf)>Number(pa)})}
+ const results=[];for(let i=0;i<lineup.length;i++){const n=lineup[i],pf=document.querySelector(`[data-pf="${i}"]`).value,pa=document.querySelector(`[data-pa="${i}"]`).value;if(pf===""||pa===""||Number(pf)<0||Number(pa)<0||Number(pf)===Number(pa))return alert(`Enter a valid non-tied score for ${cap(n)}.`);results.push({name:n,pf:Number(pf),pa:Number(pa),won:Number(pf)>Number(pa)})}
  if(state.dailyRounds.some(r=>r.label===label))return alert("That round label already exists today.");
  const round={day:state.day,label,lineup:[...lineup],results,date:new Date().toISOString()};
  results.forEach(r=>{updateRecord(state.tournamentStats,r.name,r.pf,r.pa);updateStreak(state.tournamentStreaks,r.name,r.won);updateRecord(state.dayStats,r.name,r.pf,r.pa);updateStreak(state.dayStreaks,r.name,r.won)});
@@ -147,14 +208,15 @@ document.getElementById("saveResults").onclick=()=>{
 };
 function renderStandings(){
  const rows=state.players.map(p=>{const s=getStats(state.tournamentStats,p.name),d=getStats(state.dayStats,p.name),st=state.tournamentStreaks[p.name];return {...p,s,d,st}}).sort((a,b)=>b.s.w-a.s.w||(b.s.w/Math.max(1,b.s.games)-a.s.w/Math.max(1,a.s.games))-(a.s.w/Math.max(1,a.s.games))||b.s.pf-b.s.pa);
- document.getElementById("standingsTable").innerHTML=`<table><thead><tr><th>Player</th><th>W-L</th><th>Games</th><th>Win%</th><th>Streak</th></tr></thead><tbody>${rows.map(x=>`<tr><td><b>${cap(x.name)}</b></td><td>${x.s.w}-${x.s.l}</td><td>${x.s.games}</td><td>${x.s.games?Math.round(x.s.w/x.s.games*100)+"%":"—"}</td><td>${streakText(x.st)}</td></tr>`).join("")}</tbody></table>`;
- document.getElementById("dailyTable").innerHTML=`<table><thead><tr><th>Player</th><th>W-L</th><th>Games</th><th>Streak today</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${cap(x.name)}</td><td>${x.d.w}-${x.d.l}</td><td>${x.d.games}</td><td>${streakText(state.dayStreaks[x.name])}</td></tr>`).join("")}</tbody></table>`;
+ document.getElementById("standingsTable").innerHTML=`<table><thead><tr><th>Player</th><th>W-L</th><th>Games</th><th>Win%</th><th>Streak</th></tr></thead><tbody>${rows.map(x=>`<tr><td><b>${capHTML(x.name)}</b></td><td>${x.s.w}-${x.s.l}</td><td>${x.s.games}</td><td>${x.s.games?Math.round(x.s.w/x.s.games*100)+"%":"—"}</td><td>${streakText(x.st)}</td></tr>`).join("")}</tbody></table>`;
+ document.getElementById("dailyTable").innerHTML=`<table><thead><tr><th>Player</th><th>W-L</th><th>Games</th><th>Streak today</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${capHTML(x.name)}</td><td>${x.d.w}-${x.d.l}</td><td>${x.d.games}</td><td>${streakText(state.dayStreaks[x.name])}</td></tr>`).join("")}</tbody></table>`;
 }
-function renderHistory(){const el=document.getElementById("historyList");if(!el)return;const arr=[...state.history].reverse();el.innerHTML=arr.length?arr.map(r=>`<div style="padding:10px 0;border-bottom:1px solid #edf1f5"><div class="row between"><b>Day ${r.day} · ${r.label}</b><span class="pill">${r.results.filter(x=>x.won).length}- ${r.results.filter(x=>!x.won).length}</span></div><div class="muted">${r.results.map(x=>`${cap(x.name)} ${x.pf}-${x.pa}`).join(" · ")}</div></div>`).join(""):'<div class="empty">No rounds recorded yet.</div>'}
+function renderHistory(){const el=document.getElementById("historyList");if(!el)return;const arr=[...state.history].reverse();el.innerHTML=arr.length?arr.map(r=>`<div style="padding:10px 0;border-bottom:1px solid #edf1f5"><div class="row between"><b>Day ${r.day} · ${escapeHTML(r.label)}</b><span class="pill">${r.results.filter(x=>x.won).length}- ${r.results.filter(x=>!x.won).length}</span></div><div class="muted">${r.results.map(x=>`${capHTML(x.name)} ${x.pf}-${x.pa}`).join(" · ")}</div></div>`).join(""):'<div class="empty">No rounds recorded yet.</div>'}
 document.getElementById("setDayBtn").onclick=()=>{
  const d=Math.max(1,Number(document.getElementById("dayInput").value)||1);if(d===state.day)return alert("You are already on this tournament day.");
  if(!confirm(`Switch to Day ${d}? This resets daily stats and daily streaks, but preserves tournament totals and history.`))return;
  state.day=d;state.round=1;state.dailyRounds=[];state.dayStats={};state.dayStreaks={};state.suggested=null;
+ state.players.forEach(p=>{p.present=true});
  // Preserve the latest active lineup as the new day's basis unless user chooses a new opening five.
  state.initialLineup=null;state.currentLineup=null;state.lastReason="New tournament day: choose a fresh opening five.";
  persist();showPage("lineup");
@@ -162,7 +224,7 @@ document.getElementById("setDayBtn").onclick=()=>{
 document.getElementById("setRoundBtn").onclick=()=>{const r=Math.max(1,Number(document.getElementById("roundInput").value)||1);state.round=r;persist();alert(`Round set to R${r}.`)};
 document.getElementById("exportBtn").onclick=()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`river-bladers-day-${state.day}-backup.json`;a.click();URL.revokeObjectURL(a.href)};
 document.getElementById("importBtn").onclick=()=>document.getElementById("importFile").click();
-document.getElementById("importFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const x=JSON.parse(await f.text());if(!x.players||!x.history)throw Error();state={...fresh(),...x};persist();alert("Backup restored.")}catch{alert("Invalid backup file.")}};
+document.getElementById("importFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const x=JSON.parse(await f.text());if(!x.players||!x.history)throw Error();state=normalizeState(x);persist();alert("Backup restored.")}catch{alert("Invalid backup file.")}};
 document.getElementById("resetAll").onclick=()=>{if(confirm("Permanently erase all local tournament data? Export a backup first if needed.")){state=fresh();persist();showPage("dashboard")}};
 if("serviceWorker" in navigator && location.protocol.startsWith("http"))window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
 render();
