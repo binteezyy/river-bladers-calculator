@@ -82,7 +82,7 @@ document.getElementById("saveInitial").onclick=()=>{
  state.initialLineup=vals;state.currentLineup=vals;state.suggested=null;state.lastReason="Opening five saved. Save the round results to generate the next lineup.";persist();renderLineup();
 };
 function permutations(arr,k){if(k===0)return [[]];let out=[];arr.forEach((v,i)=>permutations(arr.filter((_,j)=>j!==i),k-1).forEach(t=>out.push([v,...t])));return out}
-function makeSuggestion(){
+function makeSuggestion(previousSuggestion=null){
  const prev=state.currentLineup||state.initialLineup;if(!prev)return null;
  const last=state.dailyRounds[state.dailyRounds.length-1];if(!last)return {lineup:prev,reason:"No round results yet. Your user-selected opening five remain in place."};
  const winners=last.results.filter(r=>r.won).map(r=>r.name);
@@ -102,11 +102,18 @@ function makeSuggestion(){
    return sc;
  }
  all.sort((a,b)=>score(b)-score(a));
- const chosen=all[0],replaced=prev.filter(n=>!winners.includes(n));
- return {lineup:chosen,reason:`Retained winners: ${winners.map(cap).join(", ")||"none"}. Replaced non-winners: ${replaced.map(cap).join(", ")||"none"}. Eligibility checked for all five positions. Previous position continuity and current performance used as tie-breakers.`};
+ const replacementKey=arr=>arr.filter(n=>!winners.includes(n)).sort().join("|");
+ const ranked=[],replacementSets=new Set();
+ all.forEach(arr=>{const key=replacementKey(arr);if(!replacementSets.has(key)){replacementSets.add(key);ranked.push(arr)}});
+ let index=0,previousIndex=-1;
+ if(previousSuggestion)previousIndex=ranked.findIndex(arr=>replacementKey(arr)===replacementKey(previousSuggestion));
+ if(previousIndex>=0)index=(previousIndex+1)%ranked.length;
+ const chosen=ranked[index],replaced=prev.filter(n=>!winners.includes(n));
+ return {lineup:chosen,onlyOption:ranked.length===1,wrapped:previousIndex===ranked.length-1&&ranked.length>1,hasNext:previousIndex>=0,reason:`Retained winners: ${winners.map(cap).join(", ")||"none"}. Replaced non-winners: ${replaced.map(cap).join(", ")||"none"}. Eligibility checked for all five positions. Previous position continuity and current performance used as tie-breakers.`};
 }
 document.getElementById("recalculate").onclick=()=>{
- const s=makeSuggestion();
+ const previousSuggestion=state.suggested;
+ const s=makeSuggestion(previousSuggestion);
  if(!s?.lineup){
   state.suggested=null;state.lastReason=s?.reason||"No lineup available. Check that an opening lineup is saved.";
   document.getElementById("lineupHeading").textContent=`R${state.round} · Current lineup`;
@@ -114,7 +121,8 @@ document.getElementById("recalculate").onclick=()=>{
   document.getElementById("lineupReason").textContent=state.lastReason;
   return;
  }
- state.suggested=s.lineup;state.lastReason=s.reason;renderLineup();
+ const regenerationStatus=!previousSuggestion?"Top-ranked suggestion generated.":s.onlyOption?"Only one valid lineup is available; showing it again.":s.wrapped?"Reached the end of valid suggestions; starting again from the highest-ranked lineup.":s.hasNext?"Next-ranked suggestion generated.":"Suggestion refreshed from the highest-ranked lineup.";
+ state.suggested=s.lineup;state.lastReason=`${regenerationStatus} ${s.reason}`;renderLineup();
 };
 document.getElementById("acceptLineup").onclick=()=>{
  if(!state.suggested){state.lastReason=`Generate a suggestion for R${state.round} before accepting a lineup.`;document.getElementById("lineupReason").textContent=state.lastReason;return}

@@ -7,8 +7,9 @@
 Reproduce why generating a next-round lineup appears to do nothing, then make the smallest
 targeted correction so a suggestion or an actionable explanation is clearly visible. Preserve
 the current winner-retention, loser-replacement, eligibility, scoring, and tie-break rules.
-Accepting a Round 2 suggestion keeps the app on Round 2; saving its results advances the round
-to 3.
+Regeneration advances through distinct replacement-player sets in the existing ranking order,
+then wraps to the top. Accepting a Round 2 suggestion keeps the app on Round 2; saving its
+results advances the round to 3.
 
 ## Technical Context
 

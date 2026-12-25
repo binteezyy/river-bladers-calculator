@@ -36,6 +36,12 @@ request a suggestion. Verify that a next-round lineup or a clear explanation app
 4. **Given** a saved round with both wins and losses, **When** the user generates the next
    lineup, **Then** all winners remain, all players who lost are replaced, and each replacement
    meets the existing position eligibility rules.
+5. **Given** a suggestion has already been generated and another valid ranked lineup exists,
+   **When** the user regenerates it, **Then** the next ranked set of replacement players is
+   shown while retaining winners, replacing losers, and respecting eligibility.
+6. **Given** there is only one valid replacement set or the user reaches the end of the ranked
+   options, **When** the user regenerates it, **Then** the app explains that only one option
+   exists or that it has returned to the highest-ranked option.
 
 ---
 
@@ -89,6 +95,11 @@ active lineup for the next round.
   Accepting a suggestion MUST make it the active lineup for the next round without advancing
   the round counter; saving results for that round advances the counter once.
 - **FR-007**: The user MUST be able to generate and review a lineup while offline.
+- **FR-008**: When the user regenerates an existing suggestion, the generator MUST display the
+  next distinct set of replacement players in the existing ranking order, using the highest
+  ranked eligible position assignment for that set. After the final ranked set, it MUST return
+  to the highest-ranked set with visible feedback. If only one valid replacement set exists, it
+  MUST explain that the same option is being shown again.
 
 ### Key Entities
 
@@ -112,6 +123,8 @@ active lineup for the next round.
 - **SC-004**: Users can complete generation and review with the device offline.
 - **SC-005**: In 100% of accepted-suggestion flows, the app remains on that round until its
   results are saved, then advances to the following round once.
+- **SC-006**: In 100% of repeated-generation cases, the page advances to the next distinct
+  replacement set or visibly explains that only one set remains or the ranking has wrapped.
 
 ## Assumptions
 

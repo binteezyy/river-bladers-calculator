@@ -11,7 +11,10 @@
 - The service worker caches the app shell and JavaScript for offline use.
 - The service worker only replaces its cached assets when its cache version changes; the cache
   version must advance with this app update so installed offline clients receive the fix.
-- No package manifest or existing automated test suite is present.
+- The lineup ranking is deterministic: unchanged round data and rules produce the same ordered
+  set of candidates on repeated generation.
+- No package manifest or pre-existing automated test suite is present; use Node's built-in test
+  runner without adding dependencies.
 
 ## Decisions
 
@@ -34,6 +37,17 @@
   unchanged; inline status also keeps a no-suggestion explanation available after the action.
 - **Alternatives considered**: Transient alerts alone do not clearly distinguish a successful
   unchanged lineup from a failed action.
+
+### Advance through deterministic regeneration options
+
+- **Decision**: Keep the existing ranking deterministic, group lineups by replacement-player
+  set, and show the next set on regeneration using its highest-ranked position assignment.
+  Wrap to the top after the last set; explain when only one set is valid.
+- **Rationale**: The user expects regeneration to offer the next eligible replacement player.
+  Traversing distinct replacement sets honors that request without randomizing selection or
+  changing winner, loser, or eligibility constraints.
+- **Alternatives considered**: Advancing to another position arrangement with the same
+  replacement players would not offer the next replacement alternative.
 
 ### Advance rounds only after result entry
 

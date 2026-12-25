@@ -28,6 +28,9 @@ an in-memory suggestion.
 - A proposed lineup for the current next round.
 - Exists only in the active app session until accepted; generating it does not change the
   current lineup or saved results.
+- Repeated generation advances to the next distinct replacement-player set in the deterministic
+  ranking, using that set's highest-ranked position assignment. It wraps to the top with
+  feedback. If there is only one valid replacement set, it remains selected with an explanation.
 - On acceptance, becomes the current lineup for the current round. Acceptance does not advance
   the round number.
 
