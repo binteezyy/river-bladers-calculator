@@ -31,6 +31,8 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:12px}
 .update-prompt p{margin:6px 0 12px;font-size:13px;color:var(--muted)}
 .update-prompt .actions{justify-content:flex-end}
 .update-prompt .actions button{flex:0 1 auto}
+.workflow-step{margin-top:12px}
+.workflow-progress{margin-bottom:10px}
 </style>
 </head>
 <body>
@@ -51,10 +53,38 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:12px}
   <div class="row between"><h2>Tournament day</h2><span id="dayBadge" class="pill">Day 1</span></div>
   <div class="grid">
    <div class="field"><label>Day number</label><input id="dayInput" type="number" min="1" value="1"></div>
-   <div class="field"><label>Round number</label><input id="roundInput" type="number" min="1" value="1"></div>
+   <div class="field"><label>Current round</label><div id="currentRoundDisplay" class="pill">R1</div></div>
   </div>
-  <div class="actions"><button id="setDayBtn">Set day / reset daily stats</button><button class="secondary" id="setRoundBtn">Set round</button></div>
+  <div class="actions"><button id="setDayBtn">Set day / reset daily stats</button></div>
   <p class="muted">Changing the day clears that day's stats and streaks, but keeps tournament-wide records and history.</p>
+ </div>
+ <div class="card" id="roundWorkflow">
+  <div class="row between workflow-progress"><h2>Round workflow</h2><span id="workflowProgress" class="pill">Step 1 of 2</span></div>
+  <section id="lineupStep" class="workflow-step" aria-labelledby="workflowLineupTitle">
+   <h2 id="workflowLineupTitle">1. Set lineup</h2>
+   <p class="muted" id="lineupStepDescription">Choose five players for the current round.</p>
+   <div id="initialSetup">
+    <h3>Opening lineup (user selected)</h3>
+    <p class="muted">Choose one unique player for each position. Saving the lineup does not advance the round.</p>
+    <div id="initialSlots"></div>
+    <button id="saveInitial" type="button">Save lineup</button>
+   </div>
+   <div id="generatedSetup" class="hidden">
+    <h3 id="lineupHeading">Current lineup</h3>
+    <div id="lineupSlots"></div>
+     <div class="actions"><button id="editCurrentLineup" type="button">Edit current lineup</button><button id="acceptLineup" type="button">Use this lineup</button><button class="secondary" id="recalculate" type="button">Generate next lineup</button></div>
+    <p class="notice" id="lineupReason" role="status" aria-live="polite"></p>
+   </div>
+  </section>
+  <section id="scoreStep" class="workflow-step hidden" aria-labelledby="workflowScoreTitle">
+   <h2 id="workflowScoreTitle">2. Enter scores</h2>
+   <p class="muted">Enter scores for the current lineup. The round advances only after all required scores are submitted.</p>
+   <div class="field"><label for="resultRound">Round label</label><input id="resultRound" type="text" value="R1"></div>
+   <div id="resultEntries"></div>
+   <button id="backToLineup" class="secondary" type="button">Back to lineup</button>
+   <button id="saveResults" type="button">Submit round scores</button>
+   <p class="muted" style="margin-top:8px">Enter points scored and points against for each player. Ties are not accepted.</p>
+  </section>
  </div>
  <div class="grid">
   <div class="stat"><b id="totalRounds">0</b><small>Rounds recorded today</small></div>
@@ -67,40 +97,12 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:12px}
   <p class="muted">All nine players at a glance. Active players are in the current five; available players can be considered as replacements.</p>
   <div id="liveTournamentBoard"></div>
  </div>
- <div class="card"><h2>Current lineup</h2><div id="dashLineup" class="empty">Set your first five in Lineup to begin.</div><div class="actions"><button onclick="showPage('lineup')">Open PD Generator</button></div></div>
- <div class="card"><h2>Quick actions</h2><div class="actions"><button onclick="showPage('results')">Enter round results</button><button class="secondary" onclick="showPage('standings')">View standings</button></div></div>
+ <div class="card"><h2>Current lineup</h2><div id="dashLineup" class="empty">Set your first five in Lineup to begin.</div><div class="actions"><button onclick="showPage('lineup')">Edit roster</button></div></div>
+ <div class="card"><h2>Quick actions</h2><div class="actions"><button onclick="showPage('lineup')">Edit roster</button><button class="secondary" onclick="showPage('standings')">View standings</button></div></div>
 </section>
 
 <section id="lineup" class="page hidden">
- <div class="card">
-  <h2>PD lineup generator</h2>
-  <p class="muted">Set your opening five manually. After each round, winners stay in the lineup and the generator finds eligible replacements for players who lost.</p>
-  <div class="notice"><b>PD positions:</b> 1 Opener · 2 Anchor · 3 Closer · 4 Hail Mary · 5 Ice-Cold Finisher</div>
-  <div id="initialSetup">
-   <h3>First-five basis (user selected)</h3>
-   <p class="muted">Choose one unique player for each position. This becomes your R1 lineup; no automatic selection is made.</p>
-   <div id="initialSlots"></div>
-   <button id="saveInitial">Save first-five lineup</button>
-  </div>
-  <div id="generatedSetup" class="hidden">
-   <h3 id="lineupHeading">Current lineup</h3>
-   <div id="lineupSlots"></div>
-   <div class="actions"><button id="acceptLineup">Use this lineup</button><button class="secondary" id="recalculate">Generate next lineup</button></div>
-   <p class="notice" id="lineupReason" role="status" aria-live="polite"></p>
-  </div>
- </div>
  <div class="card"><h2>Roster, eligibility & attendance</h2><p class="muted">Edit each player's name and eligible positions, then mark who is present today. Everyone is present by default at the start of a new day.</p><div id="eligibilityList"></div></div>
-</section>
-
-<section id="results" class="page hidden">
- <div class="card">
-  <h2>Enter round results</h2>
-  <p class="muted">Enter each player's matchup score. Higher score wins. Each matchup counts as exactly one game, regardless of score margin.</p>
-  <div class="field"><label>Round label</label><input id="resultRound" type="text" value="R1"></div>
-  <div id="resultEntries"></div>
-  <button id="saveResults">Save round results</button>
-  <div class="muted" style="margin-top:8px">Scores are entered as points-for and points-against (e.g. 4 and 2). Ties are not accepted.</div>
- </div>
 </section>
 
 <section id="standings" class="page hidden">
@@ -116,8 +118,7 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:12px}
 </main>
 <nav class="tabs">
  <button class="active" data-page="dashboard"><span>⌂</span>Home</button>
- <button data-page="lineup"><span>⚔</span>Lineup</button>
- <button data-page="results"><span>＋</span>Results</button>
+ <button data-page="lineup"><span>⚔</span>Roster</button>
  <button data-page="standings"><span>▤</span>Standings</button>
  <button data-page="history"><span>◷</span>History</button>
 </nav>

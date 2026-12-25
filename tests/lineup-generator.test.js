@@ -5,6 +5,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 
 const appSource = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+const indexSource = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
 
 const players = [
   { name: "p1", eligible: [2, 5] },
@@ -22,12 +23,16 @@ function createApp({ impossibleLineup = false, singleLineup = false, twoLineups 
   const elements = new Map();
   const eligibilityControls = new Map();
   const lineupControls = Array.from({ length: 5 }, () => ({ value: "", onchange: null }));
+  const initialLineupControls = Array.from({ length: 5 }, () => ({ value: "", onchange: null }));
   const alerts = [];
   const initialLineup = ["p2", "p6", "p3", "p5", "p1"];
   const results = new Map(
     initialLineup.map((name, index) => [
       String(index),
-      { pf: { value: name === "p6" || name === "p5" ? "1" : "4" }, pa: { value: name === "p6" || name === "p5" ? "4" : "1" } },
+      {
+        pf: { value: name === "p6" || name === "p5" ? "1" : "4", oninput: null },
+        pa: { value: name === "p6" || name === "p5" ? "4" : "1", oninput: null },
+      },
     ]),
   );
 
@@ -45,6 +50,9 @@ function createApp({ impossibleLineup = false, singleLineup = false, twoLineups 
             if (force) classes.add(name);
             else classes.delete(name);
           },
+          contains(name) {
+            return classes.has(name);
+          },
         },
       });
     }
@@ -59,6 +67,9 @@ function createApp({ impossibleLineup = false, singleLineup = false, twoLineups 
       if (selector === ".page") return pages;
       if (selector === ".tabs button") return tabs;
       if (selector === "#lineupSlots select") return lineupControls;
+      if (selector === "#initialSlots select") return initialLineupControls;
+      if (selector === "#resultEntries [data-pf]") return [...results.values()].map((entry) => entry.pf);
+      if (selector === "#resultEntries [data-pa]") return [...results.values()].map((entry) => entry.pa);
       const eligibilityMatch = selector.match(/^\[data-eligible-player="(\d+)"\]:checked$/);
       if (eligibilityMatch) return (eligibilityControls.get(eligibilityMatch[1]) || []).filter((input) => input.checked);
       return [];
@@ -134,6 +145,7 @@ function createApp({ impossibleLineup = false, singleLineup = false, twoLineups 
     window: { scrollTo() {} },
   });
 
+  element("scoreStep").classList.toggle("hidden", true);
   vm.runInContext(appSource, context);
   return {
     alerts,
@@ -142,9 +154,190 @@ function createApp({ impossibleLineup = false, singleLineup = false, twoLineups 
     run: (expression) => vm.runInContext(expression, context),
     storage: localStorage,
     lineupControls,
+    initialLineupControls,
+    setScore: (index, pf, pa) => {
+      const entry = results.get(String(index));
+      entry.pf.value = pf;
+      entry.pa.value = pa;
+      entry.pf.oninput?.();
+      entry.pa.oninput?.();
+    },
     setEligibilityControls: (index, inputs) => eligibilityControls.set(String(index), inputs),
   };
 }
+
+function openHomeScoreStep(app) {
+  app.run('showPage("dashboard")');
+  app.element("recalculate").onclick();
+  app.element("acceptLineup").onclick();
+}
+
+test("manual opening lineup is the Home workflow's first step until score submission", () => {
+  for (const round of [1, 3]) {
+    const app = createApp({
+      stateOverrides: {
+        round,
+        dailyRounds: [],
+        initialLineup: null,
+        currentLineup: null,
+      },
+    });
+    const lineup = ["p2", "p1", "p3", "p8", "p4"];
+
+    app.run('showPage("dashboard")');
+    assert.equal(app.element("lineupStep").classList.contains("hidden"), false);
+    assert.equal(app.element("scoreStep").classList.contains("hidden"), true);
+
+    app.initialLineupControls.forEach((control, index) => {
+      control.value = lineup[index];
+    });
+    app.element("saveInitial").onclick();
+
+    assert.deepEqual(Array.from(app.state().currentLineup), lineup);
+    assert.equal(app.state().round, round);
+    assert.equal(app.element("lineupStep").classList.contains("hidden"), true);
+    assert.equal(app.element("scoreStep").classList.contains("hidden"), false);
+
+    app.element("backToLineup").onclick();
+    assert.equal(app.element("lineupStep").classList.contains("hidden"), false);
+    assert.equal(app.element("initialSetup").classList.contains("hidden"), false);
+
+    const editedLineup = ["p7", "p1", "p3", "p8", "p4"];
+    app.initialLineupControls.forEach((control, index) => {
+      control.value = editedLineup[index];
+    });
+    app.element("saveInitial").onclick();
+
+    assert.deepEqual(Array.from(app.state().currentLineup), editedLineup);
+    assert.equal(app.state().round, round);
+  }
+});
+
+test("subsequent lineup generation and overrides are available in the Home workflow", () => {
+  const app = createApp();
+  const previousLineup = Array.from(app.state().currentLineup);
+
+  app.run('showPage("dashboard")');
+  app.element("recalculate").onclick();
+
+  const generated = Array.from(app.state().suggested);
+  assert.equal(new Set(generated).size, 5);
+  assert.equal(app.lineupControls.length, 5);
+  assert.equal(app.state().round, 2);
+
+  app.lineupControls[0].value = "p6";
+  app.lineupControls[0].onchange();
+  app.lineupControls[1].value = "p6";
+  app.lineupControls[1].onchange();
+  app.element("acceptLineup").onclick();
+
+  assert.match(app.element("lineupReason").textContent, /Choose five different players/);
+  assert.deepEqual(Array.from(app.state().currentLineup), previousLineup);
+  assert.equal(app.state().round, 2);
+
+  app.lineupControls[1].value = generated[1];
+  app.lineupControls[1].onchange();
+  app.element("acceptLineup").onclick();
+
+  assert.equal(app.state().currentLineup[0], "p6");
+  assert.equal(app.state().round, 2);
+
+  app.element("backToLineup").onclick();
+  app.element("editCurrentLineup").onclick();
+  const firstPosition = app.element("lineupSlots").innerHTML.match(/<select id="lineupPlayer0"[^>]*>([\s\S]*?)<\/select>/);
+  assert.ok(firstPosition);
+  const currentLineup = Array.from(app.state().currentLineup);
+  const alternative = [...firstPosition[1].matchAll(/<option value="([^"]+)"/g)]
+    .map(([, name]) => name)
+    .find((name) => name && !currentLineup.includes(name));
+  assert.ok(alternative);
+  app.lineupControls[0].value = alternative;
+  app.lineupControls[0].onchange();
+  app.element("acceptLineup").onclick();
+
+  assert.equal(app.state().currentLineup[0], alternative);
+  assert.equal(app.state().round, 2);
+  app.element("recalculate").onclick();
+  assert.ok(app.state().suggested);
+  assert.equal(app.state().round, 2);
+
+  const lineupStep = indexSource.match(/<section id="lineupStep"[^>]*>([\s\S]*?)<\/section>/);
+  assert.ok(lineupStep);
+  assert.match(lineupStep[1], /id="generatedSetup"/);
+  assert.match(lineupStep[1], /id="recalculate"/);
+});
+
+test("scores advance the round only after a complete valid submission", () => {
+  const scoreStep = indexSource.match(/<section id="scoreStep"[^>]*>([\s\S]*?)<\/section>/);
+  assert.ok(scoreStep);
+  assert.match(scoreStep[1], /id="resultEntries"/);
+  assert.match(scoreStep[1], /id="saveResults"/);
+  assert.doesNotMatch(indexSource, /data-page="results"|id="results"/);
+  assert.match(indexSource, /id="currentRoundDisplay"/);
+  assert.doesNotMatch(indexSource, /id="roundInput"|id="setRoundBtn"/);
+
+  const app = createApp();
+  openHomeScoreStep(app);
+  const activeLineup = Array.from(app.state().currentLineup);
+
+  assert.equal(app.element("scoreStep").classList.contains("hidden"), false);
+  app.setScore(0, "", "");
+  app.element("saveResults").onclick();
+
+  assert.equal(app.state().round, 2);
+  assert.equal(app.state().dailyRounds.length, 1);
+  assert.match(app.alerts.at(-1), /Enter a valid non-tied score/);
+
+  for (let index = 0; index < 5; index++) app.setScore(index, "4", "2");
+  app.element("saveResults").onclick();
+
+  assert.equal(app.state().round, 3);
+  assert.equal(app.state().dailyRounds.length, 2);
+  assert.deepEqual(Array.from(app.state().dailyRounds.at(-1).lineup), activeLineup);
+  assert.equal(app.element("dashboard").classList.contains("hidden"), false);
+  assert.equal(app.element("lineupStep").classList.contains("hidden"), false);
+  assert.equal(app.element("scoreStep").classList.contains("hidden"), true);
+});
+
+test("score drafts survive step navigation and clear when the lineup changes", () => {
+  const app = createApp();
+  openHomeScoreStep(app);
+  app.setScore(0, "8", "2");
+  app.setScore(1, "7", "3");
+  app.element("backToLineup").onclick();
+
+  assert.equal(JSON.parse(app.run("JSON.stringify(scoreDraft)"))[0].pf, "8");
+  app.element("recalculate").onclick();
+  assert.ok(JSON.parse(app.run("JSON.stringify(scoreDraft)")).every((entry) => entry.pf === "" && entry.pa === ""));
+
+  for (let index = 0; index < 5; index++) app.setScore(index, "5", "1");
+  app.element("backToLineup").onclick();
+  app.element("recalculate").onclick();
+  app.lineupControls[0].value = app.state().suggested[0] === "p6" ? "p7" : "p6";
+  app.lineupControls[0].onchange();
+
+  assert.ok(JSON.parse(app.run("JSON.stringify(scoreDraft)")).every((entry) => entry.pf === "" && entry.pa === ""));
+  assert.equal(app.state().round, 2);
+
+  const manualApp = createApp({
+    stateOverrides: {
+      round: 1,
+      dailyRounds: [],
+      initialLineup: null,
+      currentLineup: null,
+    },
+  });
+  ["p2", "p1", "p3", "p8", "p4"].forEach((name, index) => {
+    manualApp.initialLineupControls[index].value = name;
+  });
+  manualApp.element("saveInitial").onclick();
+  manualApp.setScore(0, "8", "2");
+  manualApp.element("backToLineup").onclick();
+  manualApp.initialLineupControls[0].value = "p7";
+  manualApp.initialLineupControls[0].onchange();
+
+  assert.ok(JSON.parse(manualApp.run("JSON.stringify(scoreDraft)")).every((entry) => entry.pf === "" && entry.pa === ""));
+});
 
 test("supports manual overrides before accepting a generated lineup", () => {
   const app = createApp();
@@ -308,6 +501,7 @@ test("generates the next ranked replacement lineup and keeps the accepted round"
   assert.deepEqual(Array.from(app.state().currentLineup), nextSuggestion);
   assert.match(app.element("lineupReason").textContent, /R2 lineup accepted/);
 
+  for (let index = 0; index < 5; index++) app.setScore(index, "4", "2");
   app.element("saveResults").onclick();
   assert.equal(app.state().round, 3);
   assert.equal(app.state().dailyRounds.at(-1).label, "R2");

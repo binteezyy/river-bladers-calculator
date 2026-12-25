@@ -9,7 +9,10 @@ const fresh=()=>({day:1,round:1,players:structuredClone(DEFAULT_PLAYERS),initial
 let state=load();
 let generatedRankingCursor=state.suggested?[...state.suggested]:null;
 let suggestionEdited=false;
+let workflowStep="lineup";
+let scoreDraft=Array.from({length:5},()=>({pf:"",pa:""}));
 function clearSuggestion(){state.suggested=null;generatedRankingCursor=null;suggestionEdited=false}
+function clearScoreDraft(render=true){scoreDraft=Array.from({length:5},()=>({pf:"",pa:""}));if(render)renderResults()}
 function normalizeState(value){const next={...fresh(),...value};next.players=next.players.map(p=>({...p,present:p.present!==false}));return next}
 function load(){try{const x=JSON.parse(localStorage.getItem("rbpd-v1"));return x?normalizeState(x):fresh()}catch{return fresh()}}
 function persist(renderState=true){localStorage.setItem("rbpd-v1",JSON.stringify(state));if(renderState)render()}
@@ -21,7 +24,14 @@ function getStats(bucket,name){return hasKey(bucket,name)?bucket[name]:statObj()
 function streakText(s){return s?.count?`${s.type}${s.count}`:"—"}
 function updateStreak(bucket,name,won){let s=hasKey(bucket,name)?bucket[name]:{type:"",count:0};let type=won?"W":"L";s={type,count:s.type===type?s.count+1:1};setKey(bucket,name,s)}
 function updateRecord(bucket,name,pf,pa){let s=getStats(bucket,name);s.games++;s.pf+=pf;s.pa+=pa;if(pf>pa)s.w++;else s.l++;setKey(bucket,name,s)}
-function showPage(id){document.querySelectorAll(".page").forEach(x=>x.classList.toggle("hidden",x.id!==id));document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("active",x.dataset.page===id));if(id==="results")renderResults();if(id==="lineup")renderLineup();if(id==="standings")renderStandings();if(id==="history")renderHistory();window.scrollTo(0,0)}
+function setWorkflowStep(step){
+ workflowStep=step;
+ document.getElementById("lineupStep").classList.toggle("hidden",step!=="lineup");
+ document.getElementById("scoreStep").classList.toggle("hidden",step!=="scores");
+ document.getElementById("workflowProgress").textContent=step==="lineup"?"Step 1 of 2":"Step 2 of 2";
+}
+document.getElementById("backToLineup").onclick=()=>{setWorkflowStep("lineup");renderLineup()};
+function showPage(id){document.querySelectorAll(".page").forEach(x=>x.classList.toggle("hidden",x.id!==id));document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("active",x.dataset.page===id));if(id==="dashboard"||id==="lineup")renderLineup();if(id==="standings")renderStandings();if(id==="history")renderHistory();window.scrollTo(0,0)}
 window.showPage=showPage;
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>showPage(b.dataset.page));
 function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
@@ -57,13 +67,14 @@ function renderLiveBoard(){
 }
 function render(){
  document.getElementById("dayBadge").textContent="Day "+state.day;
- document.getElementById("dayInput").value=state.day;document.getElementById("roundInput").value=state.round;
+ document.getElementById("dayInput").value=state.day;document.getElementById("currentRoundDisplay").textContent=`R${state.round}`;
+ setWorkflowStep(workflowStep);
  document.getElementById("totalRounds").textContent=state.dailyRounds.length;
  document.getElementById("activePlayers").textContent=state.players.length;
  document.getElementById("dayWins").textContent=Object.values(state.dayStats).reduce((a,s)=>a+s.w,0);
  document.getElementById("dayLosses").textContent=Object.values(state.dayStats).reduce((a,s)=>a+s.l,0);
  document.getElementById("dashLineup").innerHTML=lineupHTML(state.currentLineup||state.initialLineup);
- renderEligibility();renderInitialSlots();renderResults();renderStandings();renderHistory();renderLiveBoard();
+ renderEligibility();renderLineup();renderResults();renderStandings();renderHistory();renderLiveBoard();
 }
 function renderEligibility(){
  document.getElementById("eligibilityList").innerHTML=state.players.map((p,i)=>`<div class="card" style="padding:12px;margin:10px 0">
@@ -118,14 +129,20 @@ function renderInitialSlots(preserveSelection=false){
  const draft=preserveSelection?[...document.querySelectorAll("#initialSlots select")].map(x=>x.value):[];
  const existing=state.initialLineup||(draft.length?draft:["","","","",""]);
  el.innerHTML=ROLES.map((r,i)=>`<div class="field"><label>Position ${i+1} · ${r}</label><select data-slot="${i}">${options(existing[i])}</select></div>`).join("");
+ document.querySelectorAll("#initialSlots select").forEach(select=>select.onchange=()=>clearScoreDraft());
 }
 function renderLineup(preserveInitialDraft=false){
- const init=!state.initialLineup;
- document.getElementById("initialSetup").classList.toggle("hidden",!init);
- document.getElementById("generatedSetup").classList.toggle("hidden",init);
+ const manualSetup=Number(state.round)===1||state.dailyRounds.length===0;
+ document.getElementById("initialSetup").classList.toggle("hidden",!manualSetup);
+ document.getElementById("generatedSetup").classList.toggle("hidden",manualSetup);
+ document.getElementById("lineupStepDescription").textContent=manualSetup
+  ?"Assign five valid players manually for this opening round."
+  :"Generate a lineup from this day's results, then adjust it if needed.";
  renderInitialSlots(preserveInitialDraft);
- if(!init){
+ if(!manualSetup){
   const suggestion=state.suggested;
+  document.getElementById("editCurrentLineup").classList.toggle("hidden",Boolean(suggestion));
+  document.getElementById("acceptLineup").classList.toggle("hidden",!suggestion);
   document.getElementById("lineupHeading").textContent=`R${state.round} · ${suggestion?"Suggested":"Current"} lineup`;
   const lineupSlots=document.getElementById("lineupSlots");
   lineupSlots.innerHTML=suggestion?lineupSelectorHTML(suggestion):lineupHTML(state.currentLineup||state.initialLineup);
@@ -133,6 +150,7 @@ function renderLineup(preserveInitialDraft=false){
    select.value=suggestion[index];
    select.onchange=()=>{
     if(!state.suggested)return;
+    clearScoreDraft();
     const edited=[...state.suggested];edited[index]=select.value;state.suggested=edited;suggestionEdited=true;
     document.getElementById("lineupReason").textContent=`Round ${state.round} suggestion adjusted. Use this lineup to apply your selections.`;
    };
@@ -141,6 +159,12 @@ function renderLineup(preserveInitialDraft=false){
   document.getElementById("recalculate").textContent=suggestion?"Regenerate suggestion":"Generate next lineup";
  }
 }
+document.getElementById("editCurrentLineup").onclick=()=>{
+ if(!state.currentLineup){document.getElementById("lineupReason").textContent="Save a lineup before editing it.";return}
+ clearScoreDraft();
+ state.suggested=[...state.currentLineup];generatedRankingCursor=null;suggestionEdited=true;
+ renderLineup();
+};
 document.getElementById("saveInitial").onclick=()=>{
  const vals=[...document.querySelectorAll("#initialSlots select")].map(x=>x.value);
  if(vals.some(x=>!x)||new Set(vals).size!==5)return alert("Choose five different players, one for each position.");
@@ -149,7 +173,8 @@ document.getElementById("saveInitial").onclick=()=>{
   if(!selected||selected.present===false)return alert(`${cap(vals[i])} is not present today.`);
   if(!selected.eligible.includes(i+1))return alert(`${cap(vals[i])} is not currently eligible for position ${i+1}.`);
  }
- state.initialLineup=vals;state.currentLineup=vals;clearSuggestion();state.lastReason="Opening five saved. Save the round results to generate the next lineup.";persist();renderLineup();
+ if(!state.currentLineup||state.currentLineup.length!==vals.length||vals.some((name,index)=>name!==state.currentLineup[index]))clearScoreDraft();
+ state.initialLineup=vals;state.currentLineup=vals;clearSuggestion();state.lastReason=`R${state.round} lineup saved. Enter scores when ready.`;setWorkflowStep("scores");persist();renderLineup();
 };
 function permutations(arr,k){if(k===0)return [[]];let out=[];arr.forEach((v,i)=>permutations(arr.filter((_,j)=>j!==i),k-1).forEach(t=>out.push([v,...t])));return out}
 function makeSuggestion(previousSuggestion=null){
@@ -197,6 +222,7 @@ function lineupValidationError(lineup){
  return "";
 }
 document.getElementById("recalculate").onclick=()=>{
+ clearScoreDraft();
  const previousSuggestion=generatedRankingCursor;
  const s=makeSuggestion(previousSuggestion);
  if(!s?.lineup){
@@ -213,24 +239,33 @@ document.getElementById("acceptLineup").onclick=()=>{
  if(!state.suggested){state.lastReason=`Generate a suggestion for R${state.round} before accepting a lineup.`;document.getElementById("lineupReason").textContent=state.lastReason;return}
  const validationError=lineupValidationError(state.suggested);
  if(validationError){state.lastReason=`Cannot use this lineup. ${validationError}`;document.getElementById("lineupReason").textContent=state.lastReason;return}
- state.currentLineup=state.suggested;clearSuggestion();state.lastReason=`R${state.round} lineup accepted. Enter R${state.round} results to advance to the next round.`;persist();renderLineup();alert(`Lineup saved for R${state.round}.`);
+ state.currentLineup=state.suggested;clearSuggestion();clearScoreDraft(false);state.lastReason=`R${state.round} lineup accepted. Enter R${state.round} results to advance to the next round.`;setWorkflowStep("scores");persist();renderLineup();alert(`Lineup saved for R${state.round}.`);
 };
 function renderResults(){
  const lineup=state.currentLineup||state.initialLineup;const el=document.getElementById("resultEntries");if(!el)return;
  if(!lineup){el.innerHTML='<div class="empty">Set your first-five lineup before entering results.</div>';return}
  document.getElementById("resultRound").value=`R${state.round}`;
  el.innerHTML=lineup.map((n,i)=>`<div class="card" style="padding:11px;margin:8px 0"><div class="row between"><b>Position ${i+1} · ${capHTML(n)}</b><span class="pill">${ROLES[i]}</span></div><div class="scoregrid" style="margin-top:9px"><div class="field"><label>Points scored</label><input type="number" min="0" step="1" data-pf="${i}" placeholder="e.g. 4"></div><div class="field"><label>Points against</label><input type="number" min="0" step="1" data-pa="${i}" placeholder="e.g. 2"></div></div></div>`).join("");
+ document.querySelectorAll("#resultEntries [data-pf]").forEach((input,index)=>{
+  input.value=scoreDraft[index]?.pf??"";
+  input.oninput=()=>{scoreDraft[index].pf=input.value};
+ });
+ document.querySelectorAll("#resultEntries [data-pa]").forEach((input,index)=>{
+  input.value=scoreDraft[index]?.pa??"";
+  input.oninput=()=>{scoreDraft[index].pa=input.value};
+ });
 }
 document.getElementById("saveResults").onclick=()=>{
+ if(workflowStep!=="scores")return alert("Choose a lineup and enter its scores before submitting.");
  const lineup=state.currentLineup||state.initialLineup;if(!lineup)return alert("Set your first five first.");
  const label=document.getElementById("resultRound").value.trim()||`R${state.round}`;
- const results=[];for(let i=0;i<lineup.length;i++){const n=lineup[i],pf=document.querySelector(`[data-pf="${i}"]`).value,pa=document.querySelector(`[data-pa="${i}"]`).value;if(pf===""||pa===""||Number(pf)<0||Number(pa)<0||Number(pf)===Number(pa))return alert(`Enter a valid non-tied score for ${cap(n)}.`);results.push({name:n,pf:Number(pf),pa:Number(pa),won:Number(pf)>Number(pa)})}
+ const results=[];for(let i=0;i<lineup.length;i++){const n=lineup[i],pfInput=document.querySelector(`[data-pf="${i}"]`),paInput=document.querySelector(`[data-pa="${i}"]`);if(!pfInput||!paInput)return alert(`Enter both scores for ${cap(n)}.`);const pf=pfInput.value,pa=paInput.value,pfValue=Number(pf),paValue=Number(pa);if(pf===""||pa===""||!Number.isInteger(pfValue)||!Number.isInteger(paValue)||pfValue<0||paValue<0||pfValue===paValue)return alert(`Enter a valid non-tied score for ${cap(n)}.`);results.push({name:n,pf:pfValue,pa:paValue,won:pfValue>paValue})}
  if(state.dailyRounds.some(r=>r.label===label))return alert("That round label already exists today.");
  const round={day:state.day,label,lineup:[...lineup],results,date:new Date().toISOString()};
  results.forEach(r=>{updateRecord(state.tournamentStats,r.name,r.pf,r.pa);updateStreak(state.tournamentStreaks,r.name,r.won);updateRecord(state.dayStats,r.name,r.pf,r.pa);updateStreak(state.dayStreaks,r.name,r.won)});
- state.dailyRounds.push(round);state.rounds.push(round);state.history.push(round);state.lastSavedRound=label;state.round=Number(state.round)+1;clearSuggestion();state.lastReason=`${label} saved. Generate a lineup for R${state.round}.`;
+ state.dailyRounds.push(round);state.rounds.push(round);state.history.push(round);state.lastSavedRound=label;state.round=Number(state.round)+1;clearSuggestion();clearScoreDraft(false);setWorkflowStep("lineup");state.lastReason=`${label} saved. Generate a lineup for R${state.round}.`;
  persist();alert(`${label} saved. ${results.filter(r=>r.won).length} wins and ${results.filter(r=>!r.won).length} losses recorded. Generate the next lineup using Winner-Stays.`);
- showPage("standings");
+ showPage("dashboard");
 };
 function renderStandings(){
  const rows=state.players.map(p=>{const s=getStats(state.tournamentStats,p.name),d=getStats(state.dayStats,p.name),st=state.tournamentStreaks[p.name];return {...p,s,d,st}}).sort((a,b)=>b.s.w-a.s.w||(b.s.w/Math.max(1,b.s.games)-a.s.w/Math.max(1,a.s.games))-(a.s.w/Math.max(1,a.s.games))||b.s.pf-b.s.pa);
@@ -241,17 +276,15 @@ function renderHistory(){const el=document.getElementById("historyList");if(!el)
 document.getElementById("setDayBtn").onclick=()=>{
  const d=Math.max(1,Number(document.getElementById("dayInput").value)||1);if(d===state.day)return alert("You are already on this tournament day.");
  if(!confirm(`Switch to Day ${d}? This resets daily stats and daily streaks, but preserves tournament totals and history.`))return;
- state.day=d;state.round=1;state.dailyRounds=[];state.dayStats={};state.dayStreaks={};clearSuggestion();
+ state.day=d;state.round=1;state.dailyRounds=[];state.dayStats={};state.dayStreaks={};clearSuggestion();clearScoreDraft(false);setWorkflowStep("lineup");
  state.players.forEach(p=>{p.present=true});
- // Preserve the latest active lineup as the new day's basis unless user chooses a new opening five.
  state.initialLineup=null;state.currentLineup=null;state.lastReason="New tournament day: choose a fresh opening five.";
- persist();showPage("lineup");
+ persist();showPage("dashboard");
 };
-document.getElementById("setRoundBtn").onclick=()=>{const r=Math.max(1,Number(document.getElementById("roundInput").value)||1);state.round=r;persist();alert(`Round set to R${r}.`)};
 document.getElementById("exportBtn").onclick=()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`river-bladers-day-${state.day}-backup.json`;a.click();URL.revokeObjectURL(a.href)};
 document.getElementById("importBtn").onclick=()=>document.getElementById("importFile").click();
-document.getElementById("importFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const x=JSON.parse(await f.text());if(!x.players||!x.history)throw Error();state=normalizeState(x);persist();alert("Backup restored.")}catch{alert("Invalid backup file.")}};
-document.getElementById("resetAll").onclick=()=>{if(confirm("Permanently erase all local tournament data? Export a backup first if needed.")){state=fresh();clearSuggestion();persist();showPage("dashboard")}};
+document.getElementById("importFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const x=JSON.parse(await f.text());if(!x.players||!x.history)throw Error();state=normalizeState(x);clearSuggestion();clearScoreDraft(false);setWorkflowStep("lineup");persist();alert("Backup restored.")}catch{alert("Invalid backup file.")}};
+document.getElementById("resetAll").onclick=()=>{if(confirm("Permanently erase all local tournament data? Export a backup first if needed.")){state=fresh();clearSuggestion();clearScoreDraft(false);setWorkflowStep("lineup");persist();showPage("dashboard")}};
 let serviceWorkerRegistration = null;
 let updatePromptDismissed = false;
 let updateReloadRequested = false;
