@@ -226,5 +226,82 @@ document.getElementById("exportBtn").onclick=()=>{const blob=new Blob([JSON.stri
 document.getElementById("importBtn").onclick=()=>document.getElementById("importFile").click();
 document.getElementById("importFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const x=JSON.parse(await f.text());if(!x.players||!x.history)throw Error();state=normalizeState(x);persist();alert("Backup restored.")}catch{alert("Invalid backup file.")}};
 document.getElementById("resetAll").onclick=()=>{if(confirm("Permanently erase all local tournament data? Export a backup first if needed.")){state=fresh();persist();showPage("dashboard")}};
-if("serviceWorker" in navigator && location.protocol.startsWith("http"))window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+let serviceWorkerRegistration = null;
+let updatePromptDismissed = false;
+let updateReloadRequested = false;
+
+function isInstalledApp() {
+ return window.matchMedia?.("(display-mode: standalone)").matches===true||navigator.standalone===true;
+}
+
+function hideUpdatePrompt() {
+ updatePromptDismissed=true;
+ document.getElementById("updatePrompt").classList.add("hidden");
+}
+
+function showUpdatePrompt(registration) {
+ if(!isInstalledApp()||updatePromptDismissed||!registration.waiting)return;
+ document.getElementById("updatePrompt").classList.remove("hidden");
+}
+
+function observeInstallingWorker(registration,worker) {
+ if(!worker)return;
+ const offerReadyUpdate=()=>{
+  if(worker.state==="installed"&&navigator.serviceWorker.controller)showUpdatePrompt(registration);
+ };
+ if(worker.state==="installed")offerReadyUpdate();
+ else worker.addEventListener("statechange",offerReadyUpdate);
+}
+
+async function checkForAppUpdate() {
+ if(!serviceWorkerRegistration||!navigator.onLine)return;
+ try {
+  await serviceWorkerRegistration.update();
+ } catch(error) {
+  console.warn("Unable to check for app updates.",error);
+ }
+}
+
+async function registerServiceWorker() {
+ try {
+  serviceWorkerRegistration=await navigator.serviceWorker.register("./sw.js");
+  serviceWorkerRegistration.addEventListener("updatefound",()=>observeInstallingWorker(serviceWorkerRegistration,serviceWorkerRegistration.installing));
+  observeInstallingWorker(serviceWorkerRegistration,serviceWorkerRegistration.installing);
+  showUpdatePrompt(serviceWorkerRegistration);
+  await checkForAppUpdate();
+ } catch(error) {
+  console.warn("Unable to register the app service worker.",error);
+ }
+}
+
+document.getElementById("updateLater")?.addEventListener?.("click",hideUpdatePrompt);
+document.getElementById("updateNow")?.addEventListener?.("click",()=>{
+ const waitingWorker=serviceWorkerRegistration?.waiting;
+ if(!waitingWorker){
+  hideUpdatePrompt();
+  void checkForAppUpdate();
+  return;
+ }
+ updateReloadRequested=true;
+ try {
+  waitingWorker.postMessage({type:"ACTIVATE_UPDATE"});
+ } catch(error) {
+  updateReloadRequested=false;
+  console.error("Unable to activate the accepted app update.",error);
+ }
+});
+
+if("serviceWorker" in navigator && location.protocol.startsWith("http")){
+ navigator.serviceWorker.addEventListener("controllerchange",()=>{
+  if(updateReloadRequested)window.location.reload();
+ });
+ window.addEventListener("load",()=>{void registerServiceWorker()});
+ window.addEventListener("online",()=>{void checkForAppUpdate()});
+ document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden)void checkForAppUpdate();
+ });
+ window.setInterval(()=>{
+  if(!document.hidden)void checkForAppUpdate();
+ },60*60*1000);
+}
 render();

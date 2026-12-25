@@ -27,12 +27,24 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
 .hidden{display:none!important}.actions{display:flex;gap:8px;flex-wrap:wrap}.actions button{flex:1}.scoregrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .playercheck{display:flex;align-items:center;gap:8px;padding:9px;border:1px solid var(--line);border-radius:10px;margin:6px 0}.playercheck input{width:auto}
 footer{text-align:center;color:var(--muted);font-size:11px;padding:12px}
+.update-prompt{position:fixed;z-index:10;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));max-width:736px;margin:0 auto;padding:14px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px #10203330}
+.update-prompt p{margin:6px 0 12px;font-size:13px;color:var(--muted)}
+.update-prompt .actions{justify-content:flex-end}
+.update-prompt .actions button{flex:0 1 auto}
 </style>
 </head>
 <body>
 <header>
  <div class="headrow"><div><div class="brand">RIVER BLADERS · PASIG CITY</div><h1>PD Calculator</h1><p>5v5 lineup & tournament tracker</p></div><div class="pill" style="background:#173e60;color:#bce5ff">OFFLINE READY</div></div>
 </header>
+<aside id="updatePrompt" class="update-prompt hidden" role="status" aria-live="polite" aria-labelledby="updatePromptTitle">
+ <strong id="updatePromptTitle">An app update is ready</strong>
+ <p>Update now to reload the app. Any unsaved changes may be lost.</p>
+ <div class="actions">
+  <button id="updateLater" class="secondary" type="button">Later</button>
+  <button id="updateNow" type="button">Update now</button>
+ </div>
+</aside>
 <main>
 <section id="dashboard" class="page">
  <div class="card">

@@ -28,12 +28,14 @@ jobs:
         with:
           node-version: 22
 
-      - run: node --check app.js && node --test tests/lineup-generator.test.js
+      - run: node --check app.js && node --check sw.js && node --test tests/lineup-generator.test.js
 
       - name: Prepare site
         run: |
           mkdir -p _site
-          cp index.html app.js sw.js manifest.webmanifest icon-192.png icon-512.png _site/
+          cp index.html app.js manifest.webmanifest icon-192.png icon-512.png _site/
+          sed "s/__BUILD_VERSION__/${GITHUB_SHA}/g" sw.js > _site/sw.js
+          node --check _site/sw.js
 
       - uses: actions/upload-pages-artifact@v3
         with:
