@@ -71,10 +71,10 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:12px}
    <button id="saveInitial">Save first-five lineup</button>
   </div>
   <div id="generatedSetup" class="hidden">
-   <h3 id="lineupHeading">Suggested lineup</h3>
+   <h3 id="lineupHeading">Current lineup</h3>
    <div id="lineupSlots"></div>
-   <div class="actions"><button id="acceptLineup">Use this lineup</button><button class="secondary" id="recalculate">Recalculate</button></div>
-   <p class="muted" id="lineupReason"></p>
+   <div class="actions"><button id="acceptLineup">Use this lineup</button><button class="secondary" id="recalculate">Generate next lineup</button></div>
+   <p class="notice" id="lineupReason" role="status" aria-live="polite"></p>
   </div>
  </div>
  <div class="card"><h2>Player eligibility</h2><div id="eligibilityList"></div><p class="muted">Eligibility is based on your current PD judgments. Edit players below if a role assessment changes.</p></div>
