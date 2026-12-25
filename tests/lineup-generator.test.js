@@ -21,6 +21,7 @@ const players = [
 function createApp({ impossibleLineup = false, singleLineup = false, twoLineups = false, stateOverrides = {} } = {}) {
   const elements = new Map();
   const eligibilityControls = new Map();
+  const lineupControls = Array.from({ length: 5 }, () => ({ value: "", onchange: null }));
   const alerts = [];
   const initialLineup = ["p2", "p6", "p3", "p5", "p1"];
   const results = new Map(
@@ -57,6 +58,7 @@ function createApp({ impossibleLineup = false, singleLineup = false, twoLineups 
     querySelectorAll(selector) {
       if (selector === ".page") return pages;
       if (selector === ".tabs button") return tabs;
+      if (selector === "#lineupSlots select") return lineupControls;
       const eligibilityMatch = selector.match(/^\[data-eligible-player="(\d+)"\]:checked$/);
       if (eligibilityMatch) return (eligibilityControls.get(eligibilityMatch[1]) || []).filter((input) => input.checked);
       return [];
@@ -139,9 +141,131 @@ function createApp({ impossibleLineup = false, singleLineup = false, twoLineups 
     state: () => vm.runInContext("state", context),
     run: (expression) => vm.runInContext(expression, context),
     storage: localStorage,
+    lineupControls,
     setEligibilityControls: (index, inputs) => eligibilityControls.set(String(index), inputs),
   };
 }
+
+test("supports manual overrides before accepting a generated lineup", () => {
+  const app = createApp();
+  const previousResults = JSON.stringify(app.state().dailyRounds);
+  const previousLineup = Array.from(app.state().currentLineup);
+
+  app.element("recalculate").onclick();
+
+  const generated = Array.from(app.state().suggested);
+  assert.deepEqual(app.lineupControls.map((control) => control.value), generated);
+  assert.equal((app.element("lineupSlots").innerHTML.match(/<select\b/g) || []).length, 5);
+  assert.match(app.element("lineupSlots").innerHTML, /Position 1 · Opener/);
+  assert.match(app.element("lineupSlots").innerHTML, /value="p6"/);
+
+  app.lineupControls[0].value = "p6";
+  app.lineupControls[0].onchange();
+
+  assert.equal(app.state().suggested[0], "p6");
+  assert.deepEqual(Array.from(app.state().currentLineup), previousLineup);
+  assert.equal(JSON.stringify(app.state().dailyRounds), previousResults);
+
+  app.element("acceptLineup").onclick();
+
+  assert.equal(app.state().round, 2);
+  assert.equal(app.state().currentLineup[0], "p6");
+  assert.ok(!app.state().currentLineup.includes("p2"));
+  assert.equal(JSON.stringify(app.state().dailyRounds), previousResults);
+});
+
+test("regeneration advances from the last generated lineup after manual edits", () => {
+  const app = createApp({ twoLineups: true });
+
+  app.element("recalculate").onclick();
+  const firstGenerated = Array.from(app.state().suggested);
+  app.lineupControls[1].value = "p6";
+  app.lineupControls[1].onchange();
+
+  app.element("recalculate").onclick();
+
+  assert.notDeepEqual(Array.from(app.state().suggested), firstGenerated);
+  assert.ok(!app.state().suggested.includes("p6"));
+  assert.match(app.element("lineupReason").textContent, /Next-ranked suggestion generated/);
+});
+
+test("generated selectors only offer present players eligible for their position", () => {
+  const app = createApp();
+  app.run("setPlayerPresence(0, false)");
+
+  app.element("recalculate").onclick();
+
+  const state = app.state();
+  const selectors = [...app.element("lineupSlots").innerHTML.matchAll(/<select id="lineupPlayer(\d+)" data-slot="(\d+)">([\s\S]*?)<\/select>/g)];
+  assert.equal(selectors.length, 5);
+  selectors.forEach(([, , position, content]) => {
+    const eligibleOptions = [...content.matchAll(/<option value="([^"]+)"/g)].map(([, name]) => name);
+    assert.ok(eligibleOptions.length > 0);
+    eligibleOptions.forEach((name) => {
+      const candidate = state.players.find((player) => player.name === name);
+      assert.ok(candidate.present);
+      assert.ok(candidate.eligible.includes(Number(position) + 1));
+    });
+    assert.ok(!eligibleOptions.includes("p1"));
+  });
+});
+
+test("rejects duplicate and roster-invalid manual selections without changing the active lineup", () => {
+  const app = createApp();
+  const previousLineup = Array.from(app.state().currentLineup);
+  const previousResults = JSON.stringify(app.state().dailyRounds);
+
+  app.element("recalculate").onclick();
+  const generated = Array.from(app.state().suggested);
+  app.lineupControls[1].value = app.state().suggested[0];
+  app.lineupControls[1].onchange();
+  app.element("acceptLineup").onclick();
+
+  assert.match(app.element("lineupReason").textContent, /Choose five different players/);
+  assert.deepEqual(Array.from(app.state().currentLineup), previousLineup);
+  assert.equal(JSON.stringify(app.state().dailyRounds), previousResults);
+
+  app.lineupControls[1].value = generated[1];
+  app.lineupControls[1].onchange();
+  const invalidPlayer = app.state().suggested[0];
+  const invalidIndex = app.state().players.findIndex((player) => player.name === invalidPlayer);
+  app.run(`state.players[${invalidIndex}].eligible = []`);
+  app.element("acceptLineup").onclick();
+
+  assert.match(app.element("lineupReason").textContent, /not eligible for position/);
+  assert.deepEqual(Array.from(app.state().currentLineup), previousLineup);
+  assert.equal(JSON.stringify(app.state().dailyRounds), previousResults);
+});
+
+test("roster changes clear stale suggestions and reset the generation cursor", () => {
+  const app = createApp();
+  app.element("recalculate").onclick();
+  assert.ok(app.state().suggested);
+
+  app.run("setPlayerPresence(0, false)");
+
+  assert.equal(app.state().suggested, null);
+  assert.match(app.element("lineupReason").textContent, /Attendance updated/);
+  assert.doesNotMatch(app.element("lineupSlots").innerHTML, /<select/);
+
+  app.element("recalculate").onclick();
+
+  assert.match(app.element("lineupReason").textContent, /Top-ranked suggestion generated/);
+});
+
+test("eligibility edits clear the unaccepted suggestion and refresh the lineup", () => {
+  const app = createApp();
+  const previousLineup = Array.from(app.state().currentLineup);
+  app.element("recalculate").onclick();
+
+  app.run('updatePlayer(0, "p1", [2])');
+
+  assert.equal(app.state().suggested, null);
+  assert.equal(app.run("generatedRankingCursor"), null);
+  assert.match(app.element("lineupReason").textContent, /Roster updated/);
+  assert.doesNotMatch(app.element("lineupSlots").innerHTML, /<select/);
+  assert.deepEqual(Array.from(app.state().currentLineup), previousLineup);
+});
 
 test("generates the next ranked replacement lineup and keeps the accepted round", () => {
   const app = createApp();

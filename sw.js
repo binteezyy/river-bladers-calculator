@@ -1,4 +1,5 @@
 const BUILD_VERSION = "__BUILD_VERSION__";
+const DEVELOPMENT_BUILD = BUILD_VERSION.startsWith("__BUILD_");
 const CACHE_PREFIX = "river-bladers-pd-";
 const CACHE = `${CACHE_PREFIX}${BUILD_VERSION}`;
 const FILES = [
@@ -17,7 +18,7 @@ self.addEventListener("install", (event) => {
         await caches.delete(CACHE);
         throw error;
       }),
-    ),
+    ).then(() => DEVELOPMENT_BUILD ? self.skipWaiting() : undefined),
   );
 });
 
@@ -31,7 +32,12 @@ self.addEventListener("activate", (event) => {
             .map((key) => caches.delete(key)),
         ),
       )
-      .then(() => self.clients.claim()),
+      .then(() => self.clients.claim())
+      .then(async () => {
+        if (!DEVELOPMENT_BUILD) return;
+        const clients = await self.clients.matchAll({ type: "window" });
+        await Promise.all(clients.map((client) => client.navigate(client.url)));
+      }),
   );
 });
 
@@ -46,6 +52,27 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
 
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
+
+  if (DEVELOPMENT_BUILD) {
+    event.respondWith(
+      caches.open(CACHE).then(async (cache) => {
+        try {
+          const response = await fetch(request, { cache: "no-store" });
+          if (response.ok) await cache.put(request, response.clone());
+          return response;
+        } catch (error) {
+          const cachedResponse = await cache.match(request);
+          if (cachedResponse) return cachedResponse;
+          if (request.mode === "navigate") {
+            const offlinePage = await cache.match("./index.html");
+            if (offlinePage) return offlinePage;
+          }
+          throw error;
+        }
+      }),
+    );
+    return;
+  }
 
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {

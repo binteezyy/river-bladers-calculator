@@ -8,6 +8,8 @@ coverage/
 Thumbs.db
 *.tmp
 *.swp
+.vscode/
+.idea/
 __pycache__/
 *.pyc
 .venv/

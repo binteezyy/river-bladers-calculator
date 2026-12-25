@@ -7,6 +7,9 @@ const DEFAULT_PLAYERS = [
 const ROLES=["Opener","Anchor","Closer","Hail Mary","Ice-Cold Finisher"];
 const fresh=()=>({day:1,round:1,players:structuredClone(DEFAULT_PLAYERS),initialLineup:null,currentLineup:null,suggested:null,rounds:[],dailyRounds:[],dayStats:{},dayStreaks:{},tournamentStats:{},tournamentStreaks:{},history:[]});
 let state=load();
+let generatedRankingCursor=state.suggested?[...state.suggested]:null;
+let suggestionEdited=false;
+function clearSuggestion(){state.suggested=null;generatedRankingCursor=null;suggestionEdited=false}
 function normalizeState(value){const next={...fresh(),...value};next.players=next.players.map(p=>({...p,present:p.present!==false}));return next}
 function load(){try{const x=JSON.parse(localStorage.getItem("rbpd-v1"));return x?normalizeState(x):fresh()}catch{return fresh()}}
 function persist(renderState=true){localStorage.setItem("rbpd-v1",JSON.stringify(state));if(renderState)render()}
@@ -26,6 +29,7 @@ function cap(s){return s.charAt(0).toUpperCase()+s.slice(1)}
 function capHTML(s){return escapeHTML(cap(s))}
 function options(selected=""){return `<option value="">Choose player</option>`+state.players.filter(p=>p.present!==false).map(p=>`<option ${p.name===selected?"selected":""} value="${escapeHTML(p.name)}">${capHTML(p.name)}</option>`).join("")}
 function lineupHTML(lineup){if(!lineup)return `<div class="empty">No lineup selected yet.</div>`;return lineup.map((n,i)=>`<div class="lineup"><div class="pos">${i+1}</div><div><strong>${capHTML(n)}</strong><small>${ROLES[i]}</small></div></div>`).join("")}
+function lineupSelectorHTML(lineup){return lineup.map((name,index)=>`<div class="field"><label for="lineupPlayer${index}">Position ${index+1} · ${ROLES[index]}</label><select id="lineupPlayer${index}" data-slot="${index}">${state.players.filter(p=>p.present!==false&&p.eligible.includes(index+1)).map(p=>`<option value="${escapeHTML(p.name)}" ${p.name===name?"selected":""}>${capHTML(p.name)}</option>`).join("")}</select></div>`).join("")}
 function renderLiveBoard(){
  const el=document.getElementById("liveTournamentBoard");if(!el)return;
  const active=state.currentLineup||state.initialLineup||[];
@@ -94,8 +98,8 @@ function updatePlayer(index,name,eligible){
  const oldName=current.name;
  renameReferences(oldName,nextName);
  current.name=nextName;current.eligible=positions;
- state.suggested=null;state.lastReason="Roster updated. Generate a new lineup suggestion to apply the current roster settings.";
- persist();alert("Player details saved.");return true;
+ clearSuggestion();state.lastReason="Roster updated. Generate a new lineup suggestion to apply the current roster settings.";
+ persist();renderLineup();alert("Player details saved.");return true;
 }
 function savePlayerEdits(index){
  const name=document.getElementById(`playerName${index}`).value;
@@ -104,7 +108,7 @@ function savePlayerEdits(index){
 }
 function setPlayerPresence(index,present){
  const p=state.players[index];if(!p)return false;
- p.present=Boolean(present);state.suggested=null;
+ p.present=Boolean(present);clearSuggestion();
  state.lastReason="Attendance updated. Generate a new lineup suggestion to apply today's available roster.";
  persist(false);renderLineup(true);renderLiveBoard();return true;
 }
@@ -123,8 +127,17 @@ function renderLineup(preserveInitialDraft=false){
  if(!init){
   const suggestion=state.suggested;
   document.getElementById("lineupHeading").textContent=`R${state.round} · ${suggestion?"Suggested":"Current"} lineup`;
-  document.getElementById("lineupSlots").innerHTML=lineupHTML(suggestion||state.currentLineup||state.initialLineup);
-  document.getElementById("lineupReason").textContent=suggestion?`Round ${state.round} suggestion generated. ${state.lastReason}`:state.lastReason||`No suggestion generated yet. Generate a lineup for R${state.round} after saving round results.`;
+  const lineupSlots=document.getElementById("lineupSlots");
+  lineupSlots.innerHTML=suggestion?lineupSelectorHTML(suggestion):lineupHTML(state.currentLineup||state.initialLineup);
+  if(suggestion)document.querySelectorAll("#lineupSlots select").forEach((select,index)=>{
+   select.value=suggestion[index];
+   select.onchange=()=>{
+    if(!state.suggested)return;
+    const edited=[...state.suggested];edited[index]=select.value;state.suggested=edited;suggestionEdited=true;
+    document.getElementById("lineupReason").textContent=`Round ${state.round} suggestion adjusted. Use this lineup to apply your selections.`;
+   };
+  });
+  document.getElementById("lineupReason").textContent=suggestion?(suggestionEdited?`Round ${state.round} suggestion adjusted. Use this lineup to apply your selections.`:`Round ${state.round} suggestion generated. ${state.lastReason}`):state.lastReason||`No suggestion generated yet. Generate a lineup for R${state.round} after saving round results.`;
   document.getElementById("recalculate").textContent=suggestion?"Regenerate suggestion":"Generate next lineup";
  }
 }
@@ -136,7 +149,7 @@ document.getElementById("saveInitial").onclick=()=>{
   if(!selected||selected.present===false)return alert(`${cap(vals[i])} is not present today.`);
   if(!selected.eligible.includes(i+1))return alert(`${cap(vals[i])} is not currently eligible for position ${i+1}.`);
  }
- state.initialLineup=vals;state.currentLineup=vals;state.suggested=null;state.lastReason="Opening five saved. Save the round results to generate the next lineup.";persist();renderLineup();
+ state.initialLineup=vals;state.currentLineup=vals;clearSuggestion();state.lastReason="Opening five saved. Save the round results to generate the next lineup.";persist();renderLineup();
 };
 function permutations(arr,k){if(k===0)return [[]];let out=[];arr.forEach((v,i)=>permutations(arr.filter((_,j)=>j!==i),k-1).forEach(t=>out.push([v,...t])));return out}
 function makeSuggestion(previousSuggestion=null){
@@ -172,22 +185,35 @@ function makeSuggestion(previousSuggestion=null){
  const resultReason=`Retained winners: ${winners.map(cap).join(", ")||"none"}. Replaced non-winners: ${replaced.map(cap).join(", ")||"none"}. Eligibility checked for all five positions. Previous position continuity and current performance used as tie-breakers.`;
  return {lineup:chosen,onlyOption:ranked.length===1,wrapped:previousIndex===ranked.length-1&&ranked.length>1,hasNext:previousIndex>=0,reason:last?resultReason:`No round results yet. ${resultReason}`};
 }
+function lineupValidationError(lineup){
+ if(!Array.isArray(lineup)||lineup.length!==ROLES.length||lineup.some(name=>!name))return "Choose one player for each position.";
+ if(new Set(lineup).size!==ROLES.length)return "Choose five different players, one for each position.";
+ for(let i=0;i<lineup.length;i++){
+  const selected=player(lineup[i]);
+  if(!selected)return `${cap(lineup[i])} is no longer on the roster. Generate a new lineup.`;
+  if(selected.present===false)return `${cap(lineup[i])} is absent today. Choose a present player.`;
+  if(!selected.eligible.includes(i+1))return `${cap(lineup[i])} is not eligible for position ${i+1}. Choose another player.`;
+ }
+ return "";
+}
 document.getElementById("recalculate").onclick=()=>{
- const previousSuggestion=state.suggested;
+ const previousSuggestion=generatedRankingCursor;
  const s=makeSuggestion(previousSuggestion);
  if(!s?.lineup){
-  state.suggested=null;state.lastReason=s?.reason||"No lineup available. Check that an opening lineup is saved.";
+  clearSuggestion();state.lastReason=s?.reason||"No lineup available. Check that an opening lineup is saved.";
   document.getElementById("lineupHeading").textContent=`R${state.round} · Current lineup`;
   document.getElementById("lineupSlots").innerHTML=lineupHTML(state.currentLineup||state.initialLineup);
   document.getElementById("lineupReason").textContent=state.lastReason;
   return;
  }
  const regenerationStatus=!previousSuggestion?"Top-ranked suggestion generated.":s.onlyOption?"Only one valid lineup is available; showing it again.":s.wrapped?"Reached the end of valid suggestions; starting again from the highest-ranked lineup.":s.hasNext?"Next-ranked suggestion generated.":"Suggestion refreshed from the highest-ranked lineup.";
- state.suggested=s.lineup;state.lastReason=`${regenerationStatus} ${s.reason}`;renderLineup();
+ state.suggested=s.lineup;generatedRankingCursor=[...s.lineup];suggestionEdited=false;state.lastReason=`${regenerationStatus} ${s.reason}`;renderLineup();
 };
 document.getElementById("acceptLineup").onclick=()=>{
  if(!state.suggested){state.lastReason=`Generate a suggestion for R${state.round} before accepting a lineup.`;document.getElementById("lineupReason").textContent=state.lastReason;return}
- state.currentLineup=state.suggested;state.suggested=null;state.lastReason=`R${state.round} lineup accepted. Enter R${state.round} results to advance to the next round.`;persist();renderLineup();alert(`Lineup saved for R${state.round}.`);
+ const validationError=lineupValidationError(state.suggested);
+ if(validationError){state.lastReason=`Cannot use this lineup. ${validationError}`;document.getElementById("lineupReason").textContent=state.lastReason;return}
+ state.currentLineup=state.suggested;clearSuggestion();state.lastReason=`R${state.round} lineup accepted. Enter R${state.round} results to advance to the next round.`;persist();renderLineup();alert(`Lineup saved for R${state.round}.`);
 };
 function renderResults(){
  const lineup=state.currentLineup||state.initialLineup;const el=document.getElementById("resultEntries");if(!el)return;
@@ -202,7 +228,7 @@ document.getElementById("saveResults").onclick=()=>{
  if(state.dailyRounds.some(r=>r.label===label))return alert("That round label already exists today.");
  const round={day:state.day,label,lineup:[...lineup],results,date:new Date().toISOString()};
  results.forEach(r=>{updateRecord(state.tournamentStats,r.name,r.pf,r.pa);updateStreak(state.tournamentStreaks,r.name,r.won);updateRecord(state.dayStats,r.name,r.pf,r.pa);updateStreak(state.dayStreaks,r.name,r.won)});
- state.dailyRounds.push(round);state.rounds.push(round);state.history.push(round);state.lastSavedRound=label;state.round=Number(state.round)+1;state.suggested=null;state.lastReason=`${label} saved. Generate a lineup for R${state.round}.`;
+ state.dailyRounds.push(round);state.rounds.push(round);state.history.push(round);state.lastSavedRound=label;state.round=Number(state.round)+1;clearSuggestion();state.lastReason=`${label} saved. Generate a lineup for R${state.round}.`;
  persist();alert(`${label} saved. ${results.filter(r=>r.won).length} wins and ${results.filter(r=>!r.won).length} losses recorded. Generate the next lineup using Winner-Stays.`);
  showPage("standings");
 };
@@ -215,7 +241,7 @@ function renderHistory(){const el=document.getElementById("historyList");if(!el)
 document.getElementById("setDayBtn").onclick=()=>{
  const d=Math.max(1,Number(document.getElementById("dayInput").value)||1);if(d===state.day)return alert("You are already on this tournament day.");
  if(!confirm(`Switch to Day ${d}? This resets daily stats and daily streaks, but preserves tournament totals and history.`))return;
- state.day=d;state.round=1;state.dailyRounds=[];state.dayStats={};state.dayStreaks={};state.suggested=null;
+ state.day=d;state.round=1;state.dailyRounds=[];state.dayStats={};state.dayStreaks={};clearSuggestion();
  state.players.forEach(p=>{p.present=true});
  // Preserve the latest active lineup as the new day's basis unless user chooses a new opening five.
  state.initialLineup=null;state.currentLineup=null;state.lastReason="New tournament day: choose a fresh opening five.";
@@ -225,7 +251,7 @@ document.getElementById("setRoundBtn").onclick=()=>{const r=Math.max(1,Number(do
 document.getElementById("exportBtn").onclick=()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`river-bladers-day-${state.day}-backup.json`;a.click();URL.revokeObjectURL(a.href)};
 document.getElementById("importBtn").onclick=()=>document.getElementById("importFile").click();
 document.getElementById("importFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const x=JSON.parse(await f.text());if(!x.players||!x.history)throw Error();state=normalizeState(x);persist();alert("Backup restored.")}catch{alert("Invalid backup file.")}};
-document.getElementById("resetAll").onclick=()=>{if(confirm("Permanently erase all local tournament data? Export a backup first if needed.")){state=fresh();persist();showPage("dashboard")}};
+document.getElementById("resetAll").onclick=()=>{if(confirm("Permanently erase all local tournament data? Export a backup first if needed.")){state=fresh();clearSuggestion();persist();showPage("dashboard")}};
 let serviceWorkerRegistration = null;
 let updatePromptDismissed = false;
 let updateReloadRequested = false;
