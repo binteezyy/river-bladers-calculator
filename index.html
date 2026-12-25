@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07182b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="River Bladers">
+<link rel="manifest" href="manifest.webmanifest">
+<title>River Bladers · PD Calculator</title>
+<style>
+:root{--navy:#07182b;--navy2:#102944;--blue:#1677c8;--ice:#8dd7ff;--paper:#f3f7fb;--ink:#102033;--muted:#61758a;--line:#d8e2ec;--white:#fff;--green:#16865b;--red:#bd3c48;--amber:#a66a12}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+header{background:linear-gradient(135deg,var(--navy),#123c63);color:white;padding:calc(18px + env(safe-area-inset-top)) 18px 20px}
+.brand{font-size:12px;letter-spacing:.18em;color:#a9dfff;font-weight:800}.headrow{display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:24px;line-height:1.1;margin:8px 0 4px}header p{margin:0;color:#c2d8eb;font-size:13px}
+main{max-width:760px;margin:auto;padding:14px}.tabs{position:fixed;bottom:0;left:0;right:0;z-index:5;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:8px 4px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -5px 20px #10203310}
+.tabs button{background:none;border:0;color:var(--muted);font-size:11px;padding:5px 3px;flex:1}.tabs button.active{color:var(--blue);font-weight:800}.tabs span{display:block;font-size:19px;margin-bottom:2px}
+.card{background:white;border:1px solid var(--line);border-radius:16px;padding:15px;margin:0 0 12px;box-shadow:0 3px 12px #0a25400a}
+h2{font-size:17px;margin:0 0 12px}h3{font-size:14px;margin:14px 0 8px}.muted{color:var(--muted);font-size:12px}.row{display:flex;align-items:center;gap:10px}.between{justify-content:space-between}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.stat{background:#f1f7fc;border-radius:12px;padding:11px}.stat b{display:block;font-size:23px;color:var(--navy)}.stat small{color:var(--muted)}
+button,.btn{border:0;border-radius:11px;padding:11px 13px;background:var(--blue);color:white;font-weight:750;font-size:14px;cursor:pointer}.btn.secondary,button.secondary{background:#e8f1f8;color:#17466e}.btn.dark{background:var(--navy)}button.danger{background:#fff0f0;color:var(--red);border:1px solid #f0caca}button:disabled{opacity:.4}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:inherit;min-width:0}label{display:block;font-size:12px;color:var(--muted);font-weight:700;margin:0 0 5px}.field{margin:0 0 10px}
+.pill{font-size:11px;font-weight:800;padding:4px 8px;border-radius:30px;background:#eaf3fa;color:#275477}.win{background:#e6f7ef;color:var(--green)}.loss{background:#fff0f0;color:var(--red)}.warn{background:#fff4df;color:var(--amber)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px 5px;border-bottom:1px solid #edf1f5}th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.lineup{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #edf1f5}.pos{width:32px;height:32px;display:grid;place-items:center;background:#eaf3fa;color:#14558b;border-radius:9px;font-weight:900}.lineup strong{display:block}.lineup small{color:var(--muted)}
+.notice{padding:11px;border-radius:11px;background:#edf6fd;color:#245478;font-size:13px;margin:8px 0}.empty{padding:20px;text-align:center;color:var(--muted);font-size:13px}
+.hidden{display:none!important}.actions{display:flex;gap:8px;flex-wrap:wrap}.actions button{flex:1}.scoregrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.playercheck{display:flex;align-items:center;gap:8px;padding:9px;border:1px solid var(--line);border-radius:10px;margin:6px 0}.playercheck input{width:auto}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:12px}
+</style>
+</head>
+<body>
+<header>
+ <div class="headrow"><div><div class="brand">RIVER BLADERS · PASIG CITY</div><h1>PD Calculator</h1><p>5v5 lineup & tournament tracker</p></div><div class="pill" style="background:#173e60;color:#bce5ff">OFFLINE READY</div></div>
+</header>
+<main>
+<section id="dashboard" class="page">
+ <div class="card">
+  <div class="row between"><h2>Tournament day</h2><span id="dayBadge" class="pill">Day 1</span></div>
+  <div class="grid">
+   <div class="field"><label>Day number</label><input id="dayInput" type="number" min="1" value="1"></div>
+   <div class="field"><label>Round number</label><input id="roundInput" type="number" min="1" value="1"></div>
+  </div>
+  <div class="actions"><button id="setDayBtn">Set day / reset daily stats</button><button class="secondary" id="setRoundBtn">Set round</button></div>
+  <p class="muted">Changing the day clears that day's stats and streaks, but keeps tournament-wide records and history.</p>
+ </div>
+ <div class="grid">
+  <div class="stat"><b id="totalRounds">0</b><small>Rounds recorded today</small></div>
+  <div class="stat"><b id="activePlayers">9</b><small>Roster players</small></div>
+  <div class="stat"><b id="dayWins">0</b><small>Player matchup wins today</small></div>
+  <div class="stat"><b id="dayLosses">0</b><small>Player matchup losses today</small></div>
+ </div>
+ <div class="card">
+  <div class="row between"><h2>Live tournament mode</h2><span class="pill" id="liveRoundBadge">Awaiting R1</span></div>
+  <p class="muted">All nine players at a glance. Active players are in the current five; available players can be considered as replacements.</p>
+  <div id="liveTournamentBoard"></div>
+ </div>
+ <div class="card"><h2>Current lineup</h2><div id="dashLineup" class="empty">Set your first five in Lineup to begin.</div><div class="actions"><button onclick="showPage('lineup')">Open PD Generator</button></div></div>
+ <div class="card"><h2>Quick actions</h2><div class="actions"><button onclick="showPage('results')">Enter round results</button><button class="secondary" onclick="showPage('standings')">View standings</button></div></div>
+</section>
+
+<section id="lineup" class="page hidden">
+ <div class="card">
+  <h2>PD lineup generator</h2>
+  <p class="muted">Set your opening five manually. After each round, winners stay in the lineup and the generator finds eligible replacements for players who lost.</p>
+  <div class="notice"><b>PD positions:</b> 1 Opener · 2 Anchor · 3 Closer · 4 Hail Mary · 5 Ice-Cold Finisher</div>
+  <div id="initialSetup">
+   <h3>First-five basis (user selected)</h3>
+   <p class="muted">Choose one unique player for each position. This becomes your R1 lineup; no automatic selection is made.</p>
+   <div id="initialSlots"></div>
+   <button id="saveInitial">Save first-five lineup</button>
+  </div>
+  <div id="generatedSetup" class="hidden">
+   <h3 id="lineupHeading">Suggested lineup</h3>
+   <div id="lineupSlots"></div>
+   <div class="actions"><button id="acceptLineup">Use this lineup</button><button class="secondary" id="recalculate">Recalculate</button></div>
+   <p class="muted" id="lineupReason"></p>
+  </div>
+ </div>
+ <div class="card"><h2>Player eligibility</h2><div id="eligibilityList"></div><p class="muted">Eligibility is based on your current PD judgments. Edit players below if a role assessment changes.</p></div>
+</section>
+
+<section id="results" class="page hidden">
+ <div class="card">
+  <h2>Enter round results</h2>
+  <p class="muted">Enter each player's matchup score. Higher score wins. Each matchup counts as exactly one game, regardless of score margin.</p>
+  <div class="field"><label>Round label</label><input id="resultRound" type="text" value="R1"></div>
+  <div id="resultEntries"></div>
+  <button id="saveResults">Save round results</button>
+  <div class="muted" style="margin-top:8px">Scores are entered as points-for and points-against (e.g. 4 and 2). Ties are not accepted.</div>
+ </div>
+</section>
+
+<section id="standings" class="page hidden">
+ <div class="card"><h2>Player standings</h2><p class="muted">Tournament totals persist across days. Daily record and streak reset when you change tournament day.</p><div id="standingsTable"></div></div>
+ <div class="card"><h2>Today's performance</h2><div id="dailyTable"></div></div>
+</section>
+
+<section id="history" class="page hidden">
+ <div class="card"><h2>Round history</h2><div id="historyList"></div></div>
+ <div class="card"><h2>Backup & restore</h2><p class="muted">Export your tournament data regularly. Import a previous backup to restore it on this or another device.</p><div class="actions"><button id="exportBtn">Export backup</button><button class="secondary" id="importBtn">Import backup</button><input id="importFile" type="file" accept="application/json" class="hidden"></div></div>
+ <div class="card"><h2>Danger zone</h2><button class="danger" id="resetAll">Reset all tournament data</button></div>
+</section>
+</main>
+<nav class="tabs">
+ <button class="active" data-page="dashboard"><span>⌂</span>Home</button>
+ <button data-page="lineup"><span>⚔</span>Lineup</button>
+ <button data-page="results"><span>＋</span>Results</button>
+ <button data-page="standings"><span>▤</span>Standings</button>
+ <button data-page="history"><span>◷</span>History</button>
+</nav>
+<footer>River Bladers PD Calculator · Data stays on this device</footer>
+<script src="app.js"></script>
+</body></html>
